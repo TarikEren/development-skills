@@ -2,7 +2,8 @@
 import unittest
 
 from change_id import Attribution
-from tests.repository import ALL_UNITS, MonorepoTest, RepositoryTest
+from tests.repository import (ALL_UNITS, ListedMonorepoTest, MonorepoTest, RepositoryTest,
+                              package)
 from units import commit_attribution, holding_units, predates_monorepo, release_units
 
 
@@ -22,10 +23,21 @@ class CommitAttributionTest(MonorepoTest):
 
     def test_the_units_are_those_of_the_commits_own_tree(self):
         sha = self.commit("feat: add orders\n",
-                          {"apps/orders/.sds/software-id": "orders\n"})
+                          {"apps/orders/.sds/software-id": "orders\n",
+                           "apps/orders/package.json": package("orders")})
         self.assertEqual(release_units(self.root, sha)["apps/orders"], "orders")
         self.assertNotIn("apps/orders", release_units(self.root, self.initial))
         self.assertEqual(commit_attribution(self.root, sha).software_id, "orders")
+
+
+class ListedCommitTest(ListedMonorepoTest):
+    def test_a_shared_folder_is_credited_as_the_commits_own_lists_say(self):
+        before = self.commit("feat: x\n", {"libs/ui/index.js": "y"})
+        self.commit("refactor: stop using ui\n",
+                    {"apps/web/.sds/depends-on": "libs/sdk/core\n"})
+        after = self.commit("feat: y\n", {"libs/ui/index.js": "z"})
+        self.assertEqual(commit_attribution(self.root, before).software_id, "web")
+        self.assertEqual(commit_attribution(self.root, after).software_id, "example-apps")
 
 
 class ImportedHistoryTest(RepositoryTest):

@@ -46,17 +46,16 @@ nothing in this section applies to it.
   own id. Units do not nest.
 - **Closure of a unit**, as of a commit:
   1. the unit's own directory;
-  2. every workspace package its packages depend on through `workspace:`
-     dependencies, in any dependency field, transitively;
-  3. the root build files: `/package.json`, `/pnpm-workspace.yaml`,
-     `/turbo.json`, `/.npmrc`, `/.nvmrc` and the root `tsconfig` files.
-
-  The closure is read from a pnpm workspace. In a monorepo of another kind,
-  only the unit's own directory and the root build files are followed, and a
-  change to a shared folder is attributed to no unit.
-- **The lockfile.** `/pnpm-lock.yaml` belongs to the units whose own package
-  manifests, those in their directories, the same commit changes. A commit
-  that changes the lockfile and no package manifest belongs to every unit.
+  2. every path its `.sds/depends-on` lists, per **What a unit is built from**
+     below, and, where a listed path is in another unit's directory, every path
+     that unit lists, and so on;
+  3. in a pnpm workspace, every workspace package that a package in 1 or 2
+     depends on through `workspace:` dependencies, in any dependency field,
+     transitively;
+  4. the root build files, per **Root files** below.
+- **A lockfile** at the root belongs to the units whose own manifests of its
+  ecosystem the same commit changes, those in their directories. A commit that
+  changes a lockfile and none of its manifests belongs to every unit.
 - **Affected units** of a commit: the units whose closure, as of that commit,
   contains a path the commit changes compared with its first parent, and those
   the lockfile rule gives it.
@@ -66,8 +65,8 @@ nothing in this section applies to it.
   | Affected units | `{software-id}` | Trailers |
   |----------------|-----------------|----------|
   | Exactly one | That unit's id | None beyond those `SKILL.md` defines for every commit |
-  | Several | The monorepo's id | `Affects: {software-id}`, one per affected unit; `Changes-Package: {package name}`, one per changed workspace package that sits in no unit's directory |
-  | None, e.g. only `.claude/`, workflows or root documents | The monorepo's id | `Changes-Package:` for each such package changed; no `Affects:` |
+  | Several | The monorepo's id | `Affects: {software-id}`, one per affected unit; `Changes-Package: {name}`, one per changed shared path that sits in no unit's directory: a workspace package by its name, any other as the list names it |
+  | None, e.g. only `.claude/`, workflows or root documents | The monorepo's id | `Changes-Package:` for each such path changed; no `Affects:` |
 
   The script **Footer** in `SKILL.md` names computes the id and the trailers
   from the staged changes. A person never writes them, and CI checks them
@@ -88,8 +87,62 @@ nothing in this section applies to it.
 The rules read paths rather than a person's judgement. A person deciding which
 apps a shared change reaches either names too few, and an app ships a change
 its note never mentions, or names every app to be safe, and every note fills
-with changes that never reached it. The dependency graph already holds the
-answer, and reading it gives the same answer every time.
+with changes that never reached it. The dependency graph, or the list where no
+tool can read one, holds the answer, and reading it gives the same answer every
+time.
+
+### What a unit is built from
+
+`{unit}/.sds/depends-on` lists every folder or file outside the unit's own
+directory that its build reads: the shared code it imports, directly or through
+other shared code, and the schemas, assets and configuration it is built with.
+
+```
+# apps/web/.sds/depends-on
+libs/ui
+libs/sdk/core
+schemas/widget.json
+```
+
+- **One path a line**, from the repository's root, with no pattern and no
+  leading `/`. A line starting with `#` is a comment.
+- **An empty file says the unit needs nothing else.** A missing one is an error:
+  nothing can be minted or checked until each unit has its list. A guess
+  would leave a shared change credited to nobody, which looks the same as a
+  change that reached nobody.
+- **A path that names nothing is an error too**, so a renamed folder cannot
+  drop out of a unit's history unnoticed.
+- **pnpm's manifests stand in for the list**, because they state the same thing
+  and are what the build itself reads. A unit holding a package of the
+  `/pnpm-workspace.yaml` workspace needs no list, and MAY have one for what no
+  manifest names. Every other unit, in a pnpm repository or not, needs one.
+- **The list changes in the commit that changes the dependency.** A review checks
+  it against what the unit's build reads.
+
+### Root files
+
+A change to one of these, at the repository's root, reaches every unit. A root
+lockfile follows the rule above, by the manifests beside it here. A root file
+the table does not hold is listed by the units that are built from it.
+
+| Ecosystem | Build files | Lockfiles | Their manifests |
+|-----------|-------------|-----------|-----------------|
+| Node.js | `/package.json`, `/pnpm-workspace.yaml`, `/turbo.json`, `/nx.json`, `/lerna.json`, `/tsconfig*.json`, `/.npmrc`, `/.yarnrc.yml`, `/bunfig.toml`, `/.nvmrc`, `/.node-version` | `/pnpm-lock.yaml`, `/package-lock.json`, `/npm-shrinkwrap.json`, `/yarn.lock`, `/bun.lock`, `/bun.lockb` | `**/package.json` |
+| Deno | `/deno.json` | `/deno.lock` | `**/deno.json`, `**/package.json` |
+| Python | `/pyproject.toml`, `/.python-version` | `/uv.lock`, `/poetry.lock`, `/pdm.lock` | `**/pyproject.toml` |
+| Python, with Pipenv | `/Pipfile` | `/Pipfile.lock` | `**/Pipfile` |
+| Rust | `/Cargo.toml`, `/rust-toolchain`, `/rust-toolchain.toml`, `/.cargo/` | `/Cargo.lock` | `**/Cargo.toml` |
+| Go | `/go.work`, `/go.mod` | `/go.sum`, `/go.work.sum` | `**/go.mod` |
+| JVM | `/pom.xml`, `/.mvn/`, `/build.gradle`, `/build.gradle.kts`, `/settings.gradle`, `/settings.gradle.kts`, `/gradle.properties`, `/gradle/`, `/buildSrc/`, `/build.sbt`, `/.java-version` | `/gradle.lockfile` | `**/build.gradle`, `**/build.gradle.kts` |
+| .NET | `/Directory.Build.props`, `/Directory.Build.targets`, `/Directory.Packages.props`, `/global.json`, `/nuget.config` | | |
+| Ruby | `/Gemfile`, `/.ruby-version` | `/Gemfile.lock` | `**/Gemfile` |
+| PHP | `/composer.json` | `/composer.lock` | `**/composer.json` |
+| Swift | `/Package.swift` | `/Package.resolved` | `**/Package.swift` |
+| Dart | `/pubspec.yaml` | `/pubspec.lock` | `**/pubspec.yaml` |
+| Elixir | `/mix.exs` | `/mix.lock` | `**/mix.exs` |
+| C and C++ | `/CMakeLists.txt`, `/CMakePresets.json`, `/meson.build`, `/vcpkg.json`, `/conanfile.txt`, `/conanfile.py` | `/conan.lock` | `**/conanfile.txt`, `**/conanfile.py` |
+| Bazel | `/MODULE.bazel`, `/WORKSPACE`, `/WORKSPACE.bazel`, `/BUILD`, `/BUILD.bazel`, `/.bazelrc`, `/.bazelversion` | `/MODULE.bazel.lock` | `**/MODULE.bazel` |
+| Any | `/Makefile`, `/justfile`, `/Taskfile.yml`, `/.tool-versions`, `/mise.toml`, `/flake.nix`, `/flake.lock` | | |
 
 ## Version
 
