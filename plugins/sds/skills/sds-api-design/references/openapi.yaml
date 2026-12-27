@@ -1,0 +1,897 @@
+openapi: 3.1.0
+
+info:
+  title: Standard API Endpoints
+  version: 1.0.0
+  description: >-
+    Normative definition of the health, admin-log and client-error endpoints
+    every web app must expose. Paths are relative to the host of the app in question,
+    and are deliberately unversioned: these five are the only unversioned paths
+    in the estate, and every app-specific endpoint is served under
+    /api/v{major}/ instead. See standard-api-endpoints.md for rationale.
+
+    Any endpoint may also answer 405 (RES-4500), and one that takes a body
+    413 (VAL-4550) or 415 (VAL-4600). Those apply across the estate and are
+    not repeated in each operation's responses.
+
+paths:
+  /api/health:
+    get:
+      summary: Full health report
+      description: >-
+        Process status plus every dependency check, including capacity numbers.
+        Exposes internals, so it must not be publicly reachable.
+      operationId: getHealth
+      tags: [health]
+      security:
+        - operatorAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/RequestDeadline"
+      responses:
+        "200":
+          description: Healthy.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Not ready, or a required dependency failed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /api/health/live:
+    get:
+      summary: Liveness probe
+      description: >-
+        Is the process alive and able to answer? Checks no dependency and
+        should respond in under 100 ms. A failure means the process is
+        unrecoverable and should be restarted.
+      operationId: getLiveness
+      tags: [health]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/RequestDeadline"
+      responses:
+        "200":
+          description: Process is alive.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Liveness"
+        "503":
+          description: Process is alive but unrecoverable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Liveness"
+
+  /api/health/ready:
+    get:
+      summary: Readiness probe
+      description: >-
+        Can this instance serve traffic right now? The endpoint load balancers
+        and orchestrators should probe.
+      operationId: getReadiness
+      tags: [health]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/RequestDeadline"
+      responses:
+        "200":
+          description: Ready to serve traffic.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: Not ready, or a required dependency failed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+
+  /api/admin/logs:
+    get:
+      summary: Fetch filtered, paginated logs
+      operationId: getAdminLogs
+      tags: [admin]
+      security:
+        - operatorAuth: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/RequestDeadline"
+        - name: startDate
+          in: query
+          required: false
+          description: >-
+            Inclusive lower bound on timestamp. Defaults to the start of the
+            retention window. While the aggregator is the archive it is clamped
+            to the app's own 7 days when earlier; see
+            standard-api-endpoints.md.
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          required: false
+          description: Inclusive upper bound on timestamp. Defaults to now.
+          schema:
+            type: string
+            format: date-time
+        - name: severity
+          in: query
+          required: false
+          description: Defaults to all severities.
+          schema:
+            $ref: "#/components/schemas/Severity"
+        - name: type
+          in: query
+          required: false
+          description: Defaults to all types.
+          schema:
+            $ref: "#/components/schemas/LogType"
+        - name: id
+          in: query
+          required: false
+          description: Owner ID of the log — the service, app or process that emitted it.
+          schema:
+            $ref: "#/components/schemas/SoftwareId"
+        - name: code
+          in: query
+          required: false
+          description: Exact error code. Defaults to all codes.
+          schema:
+            $ref: "#/components/schemas/ErrorCode"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: >-
+            Matching logs, newest first. A page beyond the last one returns an
+            empty logs array with the true totalCount.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/NotReady"
+
+  /api/client-errors:
+    post:
+      summary: Report an error from one of the app's own pages
+      description: >-
+        Called by the app's own browser error reporter. Errors happen before sign-in
+        as well as after, so it takes no credential; what keeps it the app's
+        own is that it accepts only the app's own Origin (PERM-4153), at most
+        10 reports a minute from one source (RATE-4400), and a body of at most
+        16 KiB (VAL-4550). The app logs each report as an ERROR APP record
+        with SYS-5000, per standard-api-endpoints.md.
+      operationId: reportClientError
+      tags: [client]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/RequestDeadline"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientErrorReport"
+      responses:
+        "200":
+          description: The report is logged.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Request-Id:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportLogged"
+        "400":
+          $ref: "#/components/responses/BadReport"
+        "403":
+          $ref: "#/components/responses/OriginForbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/NotReady"
+
+components:
+  securitySchemes:
+    operatorAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Operator credential: a delegated JWT from the issuer named in
+        sds-auth/references/credentials.md, whose scp holds the configured
+        operator scope and whose roles hold operator. An app credential never
+        satisfies it.
+
+  headers:
+    NoStore:
+      description: Always "no-store" for these endpoints.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    RequestId:
+      description: >-
+        The correlation identifier this request was handled under, echoed on
+        every response including errors. Defined normatively in
+        sds-logging/references/log-record.md.
+      required: true
+      schema:
+        $ref: "#/components/schemas/RequestId"
+    RetryAfter:
+      description: >-
+        Whole seconds until the caller may retry. An HTTP date is not used: the
+        value is a backoff, not a deadline, and a clock-skewed client cannot
+        misread a duration.
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+
+  # Cross-cutting request headers. Every endpoint in the estate takes these,
+  # not only the five defined here, so an app's own schema references them
+  # rather than repeating them.
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: >-
+        The caller's correlation identifier. A receiver adopts it, and
+        generates one when it is absent or malformed, so it is never required
+        of a caller. It is echoed, logged, and never used to authorize, address
+        a resource or build a query.
+      schema:
+        $ref: "#/components/schemas/RequestId"
+    RequestDeadline:
+      name: X-Request-Deadline-Ms
+      in: header
+      required: false
+      description: >-
+        Milliseconds remaining in the caller's budget. A receiver takes the
+        lesser of this and its own default and passes the remainder onward. A
+        duration rather than a timestamp, so clock skew is not an availability
+        dependency. See sds-api-design/references/service-calls.md.
+      schema:
+        type: integer
+        minimum: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Makes a state-changing POST safe to retry. Required of a caller that
+        may retry one, and honoured by any app serving one, but not required of
+        a caller that will not retry — which is why it is optional here. The
+        same value on every attempt of one logical request; a different request
+        under a spent key is RES-4301. See service-calls.md.
+      schema:
+        $ref: "#/components/schemas/RequestId"
+
+  responses:
+    BadRequest:
+      description: Invalid query parameter.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Missing or invalid credential.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BadReport:
+      description: >-
+        The report failed validation: a field missing, a route the app does
+        not serve (VAL-4006), or a field the report does not define.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    OriginForbidden:
+      description: >-
+        PERM-4153. The request's Origin is not the app's own, or it carries
+        none.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: Authenticated, but not an operator.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: >-
+        Caller is over its request allowance or its failed-authentication
+        allowance — RATE-4400, step 1 of the validation order in
+        sds-auth/SKILL.md, evaluated before authentication.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Unhandled server error.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotReady:
+      description: >-
+        The app is not yet ready to serve. Carries the error envelope with
+        SYS-5500 — unlike the 503 of the health endpoints, which reports the
+        state of the app itself and carries the health schema instead.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Status:
+      type: string
+      enum: [ok, fail, not-ready]
+      description: >-
+        ok = up and serving (HTTP 200); not-ready = alive but dependencies not
+        ready; fail = a required dependency failed. Both of the latter are
+        served with HTTP 503. Unreachable is not representable — a client must
+        treat a connection failure or timeout as fail.
+
+    CheckValue:
+      type: string
+      enum: [ok, fail, na]
+      description: >-
+        ok = working, fail = present but broken, na = not applicable to this
+        app. Never omit the key; report na instead.
+
+    # Every dependency beyond the database and the cache, by name: a queue, an
+    # object store, another app of the estate, which is named by its software id.
+    # Required, and {} when there are none, as cache is na rather than absent:
+    # a client never has to tell "none" from "not reported".
+    DependencyChecks:
+      type: object
+      propertyNames:
+        $ref: "#/components/schemas/SoftwareId"
+      additionalProperties:
+        $ref: "#/components/schemas/CheckValue"
+
+    ErrorCode:
+      type: string
+      enum:
+        - AUTH-4100
+        - AUTH-4101
+        - AUTH-4102
+        - AUTH-4103
+        - AUTH-5500
+        - PERM-4150
+        - PERM-4151
+        - PERM-4152
+        - PERM-4153
+        - VAL-4000
+        - VAL-4001
+        - VAL-4002
+        - VAL-4003
+        - VAL-4004
+        - VAL-4005
+        - VAL-4006
+        - VAL-4007
+        - VAL-4550
+        - VAL-4600
+        - RES-4200
+        - RES-4300
+        - RES-4301
+        - RES-4302
+        - RES-4500
+        - RATE-4400
+        - DB-5000
+        - DB-5001
+        - DB-5002
+        - DB-5500
+        - DB-5501
+        - CACHE-5000
+        - CACHE-5500
+        - UP-5000
+        - UP-5500
+        - UP-5501
+        - CFG-5000
+        - CFG-5001
+        - JOB-4000
+        - JOB-5000
+        - JOB-5001
+        - LOG-4000
+        - LOG-5000
+        - LOG-5500
+        - SYS-5000
+        - SYS-5500
+      description: >-
+        Stable error code, e.g. VAL-4004. MUST be one of the codes listed in
+        sds-logging/references/code-prefixes.md — that list is closed, and
+        codes are never invented at the point of use. 4xxx is the caller's
+        fault, 5xxx is the app's.
+
+    RequestId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: "^[A-Za-z0-9_-]+$"
+      description: >-
+        An opaque correlation value. Should carry at least 64 bits of entropy —
+        a UUID, or 16 hex characters. Examples in these documents shorten it
+        for readability.
+
+    # The emitting app's id, which is also the {software-id} half of a change
+    # identifier. Allocated, never derived — see
+    # sds-logging/references/log-record.md. Referenced wherever an id appears,
+    # never copied, so the format is stated in exactly one place a validator
+    # reads.
+    SoftwareId:
+      type: string
+      minLength: 1
+      maxLength: 63
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      description: >-
+        Lowercase letters and digits in hyphen-separated words, at most 63
+        characters, e.g. auth-service.
+
+    Severity:
+      type: string
+      enum: [DEBUG, INFO, WARNING, ERROR, FATAL]
+
+    LogType:
+      type: string
+      enum: [APP, SECURITY, AUDIT, ACCESS, JOB]
+
+    Gigabytes:
+      type: number
+      minimum: 0
+      description: Size in GB (decimal).
+
+    Liveness:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, fail]
+          description: not-ready is not valid here; readiness is /api/health/ready.
+
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, uptime, checks]
+      properties:
+        status:
+          $ref: "#/components/schemas/Status"
+        uptime:
+          type: integer
+          minimum: 0
+          description: Seconds the server has been up.
+        checks:
+          type: object
+          additionalProperties: false
+          required: [db, cache, dependencies]
+          properties:
+            db:
+              $ref: "#/components/schemas/CheckValue"
+            cache:
+              $ref: "#/components/schemas/CheckValue"
+            dependencies:
+              $ref: "#/components/schemas/DependencyChecks"
+              description: Only the dependencies that gate this instance's traffic.
+
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, uptime, checks]
+      properties:
+        status:
+          $ref: "#/components/schemas/Status"
+        uptime:
+          type: integer
+          minimum: 0
+          description: Seconds the server has been up.
+        checks:
+          type: object
+          additionalProperties: false
+          required: [db, cache, memory, disk, dependencies]
+          properties:
+            dependencies:
+              $ref: "#/components/schemas/DependencyChecks"
+              description: Every dependency, whether or not it gates traffic.
+            db:
+              type: object
+              additionalProperties: false
+              required: [status, openConnections, inUseConnections, idleConnections]
+              description: Connection counts are 0 when status is na.
+              properties:
+                status:
+                  $ref: "#/components/schemas/CheckValue"
+                openConnections:
+                  type: integer
+                  minimum: 0
+                inUseConnections:
+                  type: integer
+                  minimum: 0
+                idleConnections:
+                  type: integer
+                  minimum: 0
+            cache:
+              $ref: "#/components/schemas/CheckValue"
+            memory:
+              type: object
+              additionalProperties: false
+              description: >-
+                A runtime without a managed heap reports its process's
+                resident memory as both totalHeap and usedHeap.
+              required: [totalHeap, usedHeap, totalMemory, usedMemory]
+              properties:
+                totalHeap:
+                  $ref: "#/components/schemas/Gigabytes"
+                usedHeap:
+                  $ref: "#/components/schemas/Gigabytes"
+                totalMemory:
+                  $ref: "#/components/schemas/Gigabytes"
+                usedMemory:
+                  $ref: "#/components/schemas/Gigabytes"
+            disk:
+              type: object
+              additionalProperties: false
+              required: [total, used, free]
+              properties:
+                total:
+                  $ref: "#/components/schemas/Gigabytes"
+                used:
+                  $ref: "#/components/schemas/Gigabytes"
+                free:
+                  $ref: "#/components/schemas/Gigabytes"
+
+    # The six emitted fields, defined once for the whole estate. Kept separate
+    # from LogRecord so that a schema adding a field — a store's own row
+    # identifier — can compose this rather than copy it. It
+    # deliberately constrains nothing about extra properties; the schemas that
+    # compose it do that.
+    #
+    # The rules sds-logging/references/log-record.md states for these fields
+    # are enforced here, not only described there: this schema wins where the
+    # two disagree, so a rule it omitted would be a rule it overrode.
+    LogFields:
+      type: object
+      required: [id, timestamp, severity, type, code, message]
+      properties:
+        id:
+          $ref: "#/components/schemas/SoftwareId"
+          description: >-
+            The emitting service, app or process. Allocated per
+            sds-logging/references/log-record.md: supplied to the app, never
+            derived at the point of use.
+        timestamp:
+          type: string
+          format: date-time
+          # format checks RFC 3339; the pattern adds the millisecond minimum,
+          # which RFC 3339 leaves optional.
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3,}(Z|[+-]\d{2}:\d{2})$'
+          description: >-
+            RFC 3339 with offset and at least millisecond precision, e.g.
+            2026-09-03T14:05:00.123Z. The time the event occurred, not the time
+            it was written or delivered.
+        severity:
+          $ref: "#/components/schemas/Severity"
+        type:
+          $ref: "#/components/schemas/LogType"
+        code:
+          oneOf:
+            - $ref: "#/components/schemas/ErrorCode"
+            - type: "null"
+          description: >-
+            Null when the record does not describe a failure. Required to be
+            non-null when severity is ERROR or FATAL.
+        message:
+          type: string
+          maxLength: 8192
+          pattern: '^[^\r\n]*$'
+          # The reserved user key names a person by their principal key alone, as
+          # the token carries it. An email or a name under it would be kept
+          # forever in an AUDIT record nobody may delete, so a record carrying
+          # one is refused rather than stored.
+          not:
+            pattern: '(?:^| )user=(?![0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?: |$))'
+          description: >-
+            Prose followed by a logfmt tail, on one line and at most 8192
+            characters. Never repeats the error code. A user= value is the
+            person's principal key, a lowercase UUID, per
+            sds-logging/references/log-record.md.
+      # A record describing a failure names it: ERROR and FATAL carry a code.
+      if:
+        required: [severity]
+        properties:
+          severity:
+            enum: [ERROR, FATAL]
+      then:
+        properties:
+          code:
+            $ref: "#/components/schemas/ErrorCode"
+
+    # A record as emitted and as this endpoint returns it: the six fields and
+    # nothing else. unevaluatedProperties rather than additionalProperties,
+    # because additionalProperties cannot see through allOf — it would reject
+    # every one of the six. Do not "simplify" it back.
+    LogRecord:
+      allOf:
+        - $ref: "#/components/schemas/LogFields"
+      unevaluatedProperties: false
+
+    # Everything in a page of logs except the logs themselves, so that a
+    # response carrying a different record type composes this instead of
+    # restating it.
+    LogPageBase:
+      type: object
+      required: [status, page, count, totalCount, filterParams]
+      properties:
+        status:
+          type: string
+          const: ok
+        page:
+          type: integer
+          minimum: 1
+        count:
+          type: integer
+          minimum: 0
+          description: Number of records in logs for this page.
+        totalCount:
+          type: integer
+          minimum: 0
+          description: Total records matching the filter across all pages.
+        filterParams:
+          type: object
+          additionalProperties: false
+          description: >-
+            The filters actually applied, after defaults are resolved, including
+            the pagination the server used.
+          required: [id, severity, type, code, startDate, endDate, page, limit]
+          properties:
+            page:
+              type: integer
+              minimum: 1
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 200
+            id:
+              oneOf:
+                - $ref: "#/components/schemas/SoftwareId"
+                - type: "null"
+            code:
+              oneOf:
+                - $ref: "#/components/schemas/ErrorCode"
+                - type: "null"
+            severity:
+              oneOf:
+                - $ref: "#/components/schemas/Severity"
+                - type: "null"
+            type:
+              oneOf:
+                - $ref: "#/components/schemas/LogType"
+                - type: "null"
+            startDate:
+              type: string
+              format: date-time
+            endDate:
+              type: string
+              format: date-time
+
+    # The page this endpoint returns: the common wrapper plus records in the
+    # emitted shape. A store that adds its own fields composes LogPageBase the
+    # same way, with its own record in place of LogRecord.
+    LogPage:
+      allOf:
+        - $ref: "#/components/schemas/LogPageBase"
+        - type: object
+          required: [logs]
+          properties:
+            logs:
+              type: array
+              description: >-
+                Newest first, tie-broken by the store's own record identifier
+                ascending — not by the id field, which names the emitting app
+                and is constant across this response. Empty, never null.
+              items:
+                $ref: "#/components/schemas/LogRecord"
+      unevaluatedProperties: false
+
+    # What the app's browser error reporter sends. The app writes error and
+    # cause into the record's tail, redacted and on one line, so the report
+    # carries them as the tail does: each error as Name: message, the causes
+    # outermost first and joined by " <- ".
+    ClientErrorReport:
+      type: object
+      additionalProperties: false
+      required: [route, error]
+      properties:
+        route:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: >-
+            The route template of the page, e.g. /orders/[id]: one of the
+            app's own, never the path the user visited, so no identifier
+            enters the record.
+        error:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: "The error, as Name: message."
+        cause:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: >-
+            The errors beneath it, outermost first, each Name: message, joined
+            by " <- ".
+
+    ReportLogged:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+
+    Error:
+      type: object
+      additionalProperties: false
+      required: [status, code, message, details]
+      properties:
+        status:
+          type: string
+          const: fail
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+          description: >-
+            Identical to the code field of the log record written for this
+            failure. Clients branch on this, not on message.
+        message:
+          type: string
+          description: Human readable summary. May be reworded at any time.
+        details:
+          description: >-
+            Belongs to the code. A code about fields, VAL-4001 to VAL-4007,
+            carries one entry per field at fault. Any other code carries the
+            object its entry in sds-logging/references/code-prefixes.md
+            defines, or null when the entry defines none.
+          anyOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FieldErrors"
+            - type: object
+      allOf:
+        - if:
+            properties:
+              code:
+                enum: [VAL-4001, VAL-4002, VAL-4003, VAL-4004, VAL-4005, VAL-4006, VAL-4007]
+          then:
+            properties:
+              details:
+                $ref: "#/components/schemas/FieldErrors"
+          else:
+            properties:
+              details:
+                type: [object, "null"]
+
+    FieldErrors:
+      type: array
+      minItems: 1
+      description: One entry per field at fault.
+      items:
+        type: object
+        additionalProperties: false
+        required: [field, issue]
+        properties:
+          field:
+            type: string
+          issue:
+            type: string
