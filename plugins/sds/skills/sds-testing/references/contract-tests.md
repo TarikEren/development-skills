@@ -113,9 +113,10 @@ it logs and what it calls.
 | App at an operator endpoint | A valid app credential | An operator endpoint is called | 403 `PERM-4151` | `sds-auth/SKILL.md` |
 | Person without the role | A delegated token with the operator scope and no `operator` role | An operator endpoint is called | 403 `PERM-4151` | `sds-auth/references/credentials.md` |
 | Another principal's resource | A resource that belongs to another principal | A principal that may call the endpoint asks for it | 403 `PERM-4152` | `sds-auth/SKILL.md` |
+| Forged session request | An app that keeps its own sessions, and a request with a valid cookie from another site | It asks for a change | 403 `PERM-4153`, and nothing changes | `sds-auth/references/other-provider.md` |
 | Missing role | An app credential without the role the endpoint requires | The endpoint is called | 403 `PERM-4150` | `sds-auth/references/credentials.md` |
-| Employee without the company role | An employee's token without the company role an endpoint of the app requires | The endpoint is called | 403 `PERM-4150` | `sds-auth/references/credentials.md` |
-| App at an employee endpoint | A valid app credential | An endpoint that requires an employee is called | 403 `PERM-4150` | `sds-auth/references/credentials.md` |
+| User without the role | A user's token without the user role an endpoint of the app requires | The endpoint is called | 403 `PERM-4150` | `sds-auth/references/credentials.md` |
+| App at a user's endpoint | A valid app credential | An endpoint that requires a user is called | 403 `PERM-4150` | `sds-auth/references/credentials.md` |
 | Says nothing more | Any 401 or 403 | The response is sent | `message` and `details` name no claim, and reveal nothing about the target or the principal | `sds-auth/SKILL.md` |
 | Refresh lead | An app credential whose lifetime, read from `exp`, is L | The app keeps running | It refreshes at 75% of L, before any request is rejected | `sds-auth/references/credentials.md` |
 | Open probes | A request with no credential | `GET /api/health/live` or `GET /api/health/ready` is called | It is answered without a 401 | `sds-auth/SKILL.md` |

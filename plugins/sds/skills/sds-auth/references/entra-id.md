@@ -37,7 +37,7 @@ Entra does not let an app-only token carry an arbitrary claim, so the type is
 |-------|-----------|
 | `scp` absent, `roles` present | App |
 | `scp` holds `AUTH_OPERATOR_SCOPE`, and `roles` holds `operator` | Operator |
-| `scp` present otherwise | Employee |
+| `scp` present otherwise | User |
 | Neither present | Rejected, `AUTH-4101` |
 
 This is the distinction the issuer itself draws between a delegated and an
@@ -63,12 +63,12 @@ that fails it.
 - A role is an app role on the registration that defines it. "Assignable to"
   is the app role's allowed member type, which keeps a user role from an app
   and the reverse.
-- **Company roles with Entra ID P1:** every app's registration defines the
-  company roles its endpoints require as app roles, assignable to users only,
+- **User roles with Entra ID P1:** every app's registration defines the
+  user roles its endpoints require as app roles, assignable to users only,
   and each is assigned to its role's security group once, when the
   app is created. Tokens then carry the role names in `roles`.
-- **Company roles without P1:** a group cannot be assigned to an app role,
-  so each employee is assigned the app role directly, on every app that
+- **User roles without P1:** a group cannot be assigned to an app role,
+  so each person is assigned the app role directly, on every app that
   requires it, and again whenever an app is added. Tokens carry the role names
   in `roles` the same way; what P1 saves is the assigning.
 

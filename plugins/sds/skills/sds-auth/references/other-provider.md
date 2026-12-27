@@ -13,7 +13,7 @@ itself.
 | Field | Holds |
 |-------|-------|
 | `Issues` | `tokens`, when each request carries a signed token an app verifies itself, or `sessions`, when it carries an identifier the app looks up |
-| `Principal key` | The value a person or an app is stored, compared and logged under: a claim's name, or the account's id. Never an email address or a user name, which change and are given to somebody else |
+| `Principal key` | The value a person or an app is stored, compared and logged under: a claim's name, or the account's id. Never an email address or a user name, which change and are given to somebody else. Where it is not a lowercase UUID, a log record carries the one the app gives, per **An app's own users** in `credentials.md` |
 
 Accounts the app keeps itself are a provider too: `Service` names the framework
 or library that keeps them. An app that signs people in elsewhere and then keeps
@@ -90,8 +90,8 @@ reach.
   question for the user, not a default.
 - **The operator endpoints still exist, and refuse everyone**: nobody can be an
   operator, so `GET /api/health` and `GET /api/admin/logs` answer 401 with
-  `AUTH-4100`, or `AUTH-4101` when a token is sent, which no one could have
-  issued. Serving them unprotected would hand every record to whoever found the
+  `AUTH-4100`, or `AUTH-4101` when a token is sent. No one could have issued it,
+  so it is refused whatever it looks like. Serving them unprotected would hand every record to whoever found the
   address.
 - **The people who run it read the health report and the records on its
   host**, or in the log aggregator.

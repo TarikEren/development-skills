@@ -4,10 +4,11 @@ Token format, claims and lifetimes for the three principals defined in
 `SKILL.md`, and the roles they hold.
 
 The identity provider is the project's `.sds/identity-provider`, per
-`sds-project/SKILL.md`: `entra-id` or `keycloak`. This document holds what
-every provider must give; `entra-id.md` and `keycloak.md` beside it say how
-each does: its issuer, its claim names, its principal key, and how a role
-reaches a token.
+`sds-project/SKILL.md`. This document holds what every provider that issues
+tokens must give; `entra-id.md` and `keycloak.md` beside it say how each does:
+its issuer, its claim names, its principal key, and how a role reaches a token.
+`other-provider.md` says how another provider does, and which of these rules
+stand when the app keeps its own sessions, or has no provider.
 
 ## Format
 
@@ -49,7 +50,7 @@ The claims table requires a token to say which principal it carries:
 |-------|-----------|
 | An app-only token, from the client credentials grant | App |
 | A person's token carrying the configured operator scope, with `operator` among its roles | Operator |
-| Any other person's token | An employee: a person signed in to the app as themselves. Only the app's own endpoints accept one, per **Company roles** |
+| Any other person's token | A user: a person signed in to the app as themselves. Only the app's own endpoints accept one, per **User roles** |
 | A token that is none of these | Rejected, `AUTH-4101` |
 
 Each provider's reference says which claims tell an app-only token from a
@@ -71,8 +72,8 @@ What an endpoint answers follows from the principal it requires:
 | Operator | An app, or a person who is not an operator | `PERM-4151` |
 | App | An app holding the role the endpoint requires | Proceeds |
 | App | An app without it, or any person | `PERM-4150` |
-| Employee | An employee holding the company role the endpoint requires, or any employee when it requires none | Proceeds |
-| Employee | An employee without that role, or an app | `PERM-4150` |
+| User | A user holding the user role the endpoint requires, or any user when it requires none | Proceeds |
+| User | A user without that role, or an app | `PERM-4150` |
 
 An app credential MUST NOT satisfy an operator requirement. `operator` is
 assignable to people only, per **Roles**, so an app-only token never carries
@@ -88,7 +89,7 @@ it, and one that somehow did would still not be a person's token.
 | `aud` | Intended audience | MUST name the receiving app; a token for one service MUST NOT be accepted by another |
 | `exp` | Expiry | MUST be present; see lifetimes |
 | `iat` | Issued at | MUST NOT be in the future beyond the skew allowance |
-| `roles` | The roles the principal holds | A top-level array of strings: the app roles and company roles the directory assigned, per **Roles** |
+| `roles` | The roles the principal holds | A top-level array of strings: the app roles and user roles the directory assigned, per **Roles** |
 | The principal type's claims | Which principal the token carries | Per **Principal type**, in the claims the provider's reference names |
 
 The principal type is what makes "an app credential MUST NOT satisfy an
@@ -173,7 +174,7 @@ mechanism from a credential rotation and belongs to whoever runs the incident.
 ## Roles
 
 Roles are a closed list, like error codes. This table holds the roles every
-app shares, with the company roles in **Company roles** below; an app's own
+app shares, with the user roles in **User roles** below; an app's own
 roles are listed in its specification:
 
 | Role | Assignable to | Defined on | Grants |
@@ -224,37 +225,38 @@ role, assignable to users only. Because an app ignores roles it does not
 check for, adding one cannot break anything deployed, which is what makes
 keeping one role today a cheap decision rather than a commitment.
 
-### Company roles
+### User roles
 
-A company role says what an employee does in the company, such as
-`stock-manager`, and is what an app's own endpoints require of an employee. An
-employee is given one once, not once per app:
+A user role says what a person may do across the estate, such as
+`stock-manager` or `subscriber`, and is what an app's own endpoints require of a
+user. A person is given one once, not once per app:
 
-- **The company roles are a closed list**, the table below, on the same terms
-  as the roles above: a human adds one, in the same commit as the
-  specification of the first endpoint that requires it. Each is a kebab-case
-  noun, matching `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
+- **The user roles are a closed list**, on the same terms as the roles above: a
+  human adds one, in the same commit as the specification of the first endpoint
+  that requires it. Each is a kebab-case noun, matching
+  `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`. The list is the project's, in its
+  specification; an estate of several apps keeps it in one place, which each
+  app's specification names.
 - **Each is a group at the identity provider**, one per role, named by one
-  pattern the project's conventions give, e.g. `role-{role}`. An employee holds the role by being a member of its group, and is added once.
-  Where the provider cannot give an app role to a group, as Entra ID cannot
-  without its P1 licence, the role is assigned to each employee directly, on
-  every app that requires it, per the provider's reference.
+  pattern the project's conventions give, e.g. `role-{role}`. A person holds the
+  role by being a member of its group, and is added once. Where the provider
+  cannot give an app role to a group, as Entra ID cannot without its P1 licence,
+  the role is assigned to each person directly, on every app that requires it,
+  per the provider's reference.
 - **The token carries the role**, in its `roles`, either way. The token is
-  the only source an app reads a company role from: a second source would be
+  the only source an app reads a user role from: a second source would be
   a second answer, and the two disagree the day one of them is not updated.
 
 An app checks role names, and, as with every role, ignores the ones it does
 not require.
 
-| Company role | Means |
-|--------------|-------|
-| None yet | Each is added with the first endpoint that requires it |
-
 ## An app's own users
 
 An app that needs to know more about a person than their token carries keeps
 a profile table keyed by the principal key, holding only what the app itself
-needs: its foreign keys then keep working whoever the person is. The table
+needs: its foreign keys then keep working whoever the person is. Where the principal key
+is not a lowercase UUID, the table gives each person a random one at their first
+sign-in, and that is what `user=` carries. The table
 holds no password, because people sign in at the identity provider, and no
 role, because the token carries the roles.
 
