@@ -6,7 +6,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "*/v*"]
 
 permissions:
   contents: read
@@ -53,8 +53,11 @@ jobs:
         run: python3 .sds-kit/project-kit/tools/check_project.py --range "$BASE..$HEAD"
 
       - name: Check the release note
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: python3 .sds-kit/project-kit/tools/check_release_note.py "${GITHUB_REF_NAME#v}"
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          # A monorepo's tag, inventory/v2.4.0, names its unit and is given whole.
+          case "$GITHUB_REF_NAME" in */*) release=$GITHUB_REF_NAME ;; *) release=${GITHUB_REF_NAME#v} ;; esac
+          python3 .sds-kit/project-kit/tools/check_release_note.py "$release"
 
       # Start the service, however the project runs it, then check its standard endpoints.
       # The check needs .sds-kit/project-kit/requirements.txt installed.

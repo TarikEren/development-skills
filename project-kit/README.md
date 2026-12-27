@@ -25,10 +25,13 @@ generated project runs to stay on them.
    repository, and where CI checks it out too.
 4. **Copies the CI file for the project's git provider**, once the
    `sds-project` skill has recorded it: `ci/github/.github/workflows/sds.yml`
-   or `ci/gitlab/.gitlab-ci.yml`. Each runs the commit, test, specification
-   and release note checks on the provider's hosted runner, from a checkout of this
-   repository at the pinned release, with a marked place for the conformance check. A generator that
-   does not know the provider copies neither, and the assistant asks.
+   or `ci/gitlab/.gitlab-ci.yml`. For another provider, or none, it copies
+   `ci/other/sds-checks.sh` to the project's root, for its pipeline or a person to
+   run, per `sds-ci/references/other-provider.md`. Each runs the commit, test, specification
+   and release note checks from a checkout of this repository at the pinned
+   release, and the first two hold a marked place for a service's conformance
+   check. A generator that does not know the provider copies none, and the
+   assistant asks.
 5. **MAY write `.sds/test-paths`**, one glob per line, when the project's
    tests live where the test check's built-in list would not find them. A
    project whose tests follow its language's usual layout needs no file. It MAY
@@ -141,8 +144,8 @@ runs unguarded.
 repository, as `ref` and as `KIT_REF`. The skills an assistant reads
 and the checks CI runs then come from the same version, and a contract change
 reaches a project when someone bumps both — never silently from `main`.
-Invariant 10 in `scripts/check_invariants.py` keeps the template and both CI
-files pinned to the release they ship in.
+Invariant 10 in `scripts/check_invariants.py` keeps the template and the three
+CI files pinned to the release they ship in.
 
 Claude Code registers the marketplace once a person accepts the workspace trust
 dialog for the project folder. The plugin is listed by a relative path, so it

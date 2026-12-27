@@ -149,8 +149,9 @@ in CI on every push and pull request, and locally when you run it.
     `project-kit/template/.claude/settings.json` equals `v{plugin version}`,
     and so does `KIT_REF` in each git provider's CI file,
     `project-kit/ci/github/.github/workflows/sds.yml` and
-    `project-kit/ci/gitlab/.gitlab-ci.yml`, whose `KIT_REPOSITORY` is the
-    repository the settings name. The template itself carries no CI file of
+    `project-kit/ci/gitlab/.gitlab-ci.yml`, and in
+    `project-kit/ci/other/sds-checks.sh`, which any other provider's pipeline
+    calls. Their `KIT_REPOSITORY` is the repository the settings name. The template itself carries no CI file of
     any provider, and the plugin is enabled. Each provider's CI file runs every
     check of the kit: `commit_msg.py`, `check_tests.py`, `check_project.py` and
     `check_release_note.py`. A release bumps every pin in the
