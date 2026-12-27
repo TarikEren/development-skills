@@ -1,0 +1,6 @@
+{
+  "name": "sds",
+  "description": "Shared development conventions and practice, from specification to review",
+  "version": "0.0.0",
+  "author": { "name": "Tarık Eren Tosun" }
+}
