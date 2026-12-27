@@ -8,7 +8,7 @@
     {
       "name": "sds",
       "source": "./plugins/sds",
-      "description": "Shared development conventions and practice, from specification to review",
+      "description": "Development conventions and practice for any project: specifications, API design, auth, logging, configuration, commits, testing, database, reviewing and CI",
       "version": "0.0.0"
     }
   ]
