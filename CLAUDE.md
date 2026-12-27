@@ -48,6 +48,8 @@ implement. Treat a change here as an API change, not a docs tweak.
 - `.sds/software-id` — this repository's own software id, `sds`
 - `.sds/test-order` and `.sds/git-provider` — this repository's own
   recorded choices, per `sds-project`: tests first, on GitHub
+- `.sds/time-zone` — `+03:00`, the zone this repository's `Change-Id`
+  timestamps are in
 - `.sds/test-paths` — which paths count as tests here, for the kit's test
   check: the two checkers, their tests, the conformance fixtures and the kit
   tools' unit tests
@@ -218,8 +220,10 @@ imperative present tense, no capitalised first letter, no trailing period, and
 the mandatory `Change-Id:` footer trailer.
 
 Mint the identifier with `sds-commit`'s `scripts/mint_change_id.py`, which
-writes `sds-<UTC timestamp>-<4+ random chars>`, e.g.
-`sds-20261002T131500Z-4c1e`. The software id is `sds`, the plugin that gets versioned and released, and it is stored in
+writes `sds-<UTC+03:00 timestamp>-<4+ random chars>`, e.g.
+`sds-20261228T001500-4c1e`: `.sds/time-zone` holds `+03:00`. Identifiers minted
+before that file existed carry a UTC timestamp ending in `Z`, and stay valid.
+The software id is `sds`, the plugin that gets versioned and released, and it is stored in
 `.sds/software-id` like any project's, per
 `sds-logging/references/log-record.md`. The root commit, which GitHub made,
 predates the trailer and does not carry one.
