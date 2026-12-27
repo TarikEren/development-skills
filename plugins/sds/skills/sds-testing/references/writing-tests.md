@@ -15,6 +15,9 @@ Every test is seen failing for the missing behaviour, per `SKILL.md`, in the ord
 
 A test earns its place by protecting observable behavior, not by increasing coverage, freezing implementation details, or satisfying process requirements.
 
+The examples are written in TypeScript. The principle beside each holds in any
+language.
+
 ## Project-specific testing rules
 
 This reference describes general test-quality principles. It does not

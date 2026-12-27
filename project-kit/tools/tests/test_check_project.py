@@ -33,6 +33,20 @@ class CheckProjectTest(RepositoryTest):
         self.assertEqual(status, 1, out)
         self.assertIn("tests/a.test.ts:1", out)
 
+    def test_a_test_function_that_proves_nothing_fails(self):
+        self.commit("test: x", {"a_test.go": "func TestA(t *testing.T) { f() }\n"})
+        status, out = self.check()
+        self.assertEqual(status, 1, out)
+        self.assertIn("a_test.go:1", out)
+
+    def test_a_test_inside_a_product_file_is_scanned_and_cites(self):
+        self.add_specs()
+        self.commit("feat: x", {"src/a.rs": "fn f() {}\n#[test]\nfn wid_30_ac99() { f(); }\n"})
+        status, out = self.check()
+        self.assertEqual(status, 1, out)
+        self.assertIn("src/a.rs:3", out)
+        self.assertIn("WID-30.AC99", out)
+
     def test_a_focused_test_fails(self):
         self.commit("test: x", {"tests/a.test.ts": 'it.only("a", () => { expect(f()).toBe(1); });'})
         self.assertEqual(self.check()[0], 1)

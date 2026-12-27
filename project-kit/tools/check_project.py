@@ -34,7 +34,7 @@ sys.path[:0] = [str(SKILLS / skill / "scripts")
                 for skill in ("sds-testing", "sds-planning", "sds-project")]
 
 from check_specs import Specification  # noqa: E402 - the paths above have to be set first
-from scan_tests import EXPECTED_TO_FAIL, READABLE, read_tests  # noqa: E402
+from scan_tests import EXPECTED_TO_FAIL, INLINE, SCANNED, read_tests  # noqa: E402
 from set_up_docs import DOCUMENTS  # noqa: E402
 
 SOFTWARE_ID = ".sds/software-id"
@@ -48,6 +48,11 @@ def listed(root: Path, *args: str) -> list[str]:
     return [path for path in output.split("\0") if path]
 
 
+def holds_tests(name: str, patterns: list[str]) -> bool:
+    """A test file, or a product file of a language that keeps its unit tests inside."""
+    return is_test(name, patterns) or Path(name).suffix.lower() in INLINE
+
+
 def scan(root: Path, revisions: str, patterns: list[str]) -> list[str]:
     """Each test that proves nothing, in the test files the range adds or changes."""
     found = []
@@ -55,7 +60,8 @@ def scan(root: Path, revisions: str, patterns: list[str]) -> list[str]:
     start, _, end = revisions.partition("..")
     for name in listed(root, "diff", "--name-only", "-z", "--diff-filter=d", f"{start}...{end}"):
         path = root / name
-        if not is_test(name, patterns) or path.suffix.lower() not in READABLE or not path.is_file():
+        if not holds_tests(name, patterns) or path.suffix.lower() not in SCANNED \
+                or not path.is_file():
             continue
         for test in read_tests(path.read_text(encoding="utf-8", errors="replace"), name):
             if test.why and test.why != EXPECTED_TO_FAIL:
@@ -119,7 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     for service in services(tracked):
         prefix = "" if service == "." else f"{service}/"
         tests = [root / name for name in tracked
-                 if name.startswith(prefix) and is_test(name, patterns) and (root / name).is_file()]
+                 if name.startswith(prefix) and holds_tests(name, patterns)
+                 and (root / name).is_file()]
         found, summary = check_specification(root, service, tests, args.specs)
         failures += found
         print(summary)
