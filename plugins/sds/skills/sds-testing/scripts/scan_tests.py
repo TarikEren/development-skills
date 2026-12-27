@@ -46,7 +46,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sds-project" / "scripts"))
 
 from check_comments import (  # noqa: E402 - the path above has to be set first
-    C_LIKE, NAMES, SKIPPED_DIRS, SUFFIXES, Syntax)
+    C_LIKE, NAMES, SKIPPED_DIRS, SUFFIXES, Syntax, character_end, comment_marker)
 
 READABLE = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"}
 # A project's own helper may act on the literals it is given; unittest's own only compare them.
@@ -111,12 +111,12 @@ def blank(text: str, syntax: Syntax = C_LIKE) -> tuple[str, str]:
         while i < len(text) and not text.startswith(quote, i):
             if text[i] == "\n" and len(quote) == 1 and quote != "`":
                 break
-            if quote == "`" and text.startswith("${", i):
+            if quote == "`" and syntax is C_LIKE and text.startswith("${", i):
                 clear(i, i + 2, code)
                 i = read(i + 2, nested=True)
                 clear(i - 1, i, code)
                 continue
-            step = 2 if text[i] == "\\" else 1
+            step = 2 if text[i] == "\\" and quote != syntax.raw else 1
             clear(i, min(i + step, len(text)), code)
             i += step
         return min(i + len(quote), len(text))
@@ -131,12 +131,16 @@ def blank(text: str, syntax: Syntax = C_LIKE) -> tuple[str, str]:
                 clear(i, end, bare, code)
                 i = end
                 continue
-            marker = next((m for m in syntax.line if text.startswith(m, i)), None)
-            if marker and not (syntax.hash_needs_space and i and not text[i - 1].isspace()):
+            if comment_marker(text, i, syntax):
                 end = text.find("\n", i)
                 end = len(text) if end < 0 else end
                 clear(i, end, bare, code)
                 i = end
+                continue
+            character = character_end(text, i, syntax)
+            if character:
+                clear(i + 1, character - 1, code)
+                i = character
                 continue
             quote = next((q for q in syntax.quotes if text.startswith(q, i)), None)
             if quote:
