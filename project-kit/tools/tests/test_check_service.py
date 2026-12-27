@@ -4,7 +4,7 @@ import io
 import sys
 import threading
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -81,6 +81,40 @@ class AgainstTheStubTest(unittest.TestCase):
         self.assertEqual(status, 2, out)
         self.assertIn("NOT RUN", out)
         self.assertNotIn("FAIL", out)
+
+
+class LogsOpenToAnyToken(Handler):
+    """The stub of an app without a provider, answering whoever sends a token."""
+
+    operator_token = "accepted"
+
+    def do_GET(self) -> None:
+        if self.headers.get("Authorization"):
+            self.headers.replace_header("Authorization", "Bearer accepted")
+        super().do_GET()
+
+
+class NoOperatorTest(unittest.TestCase):
+    """An app whose identity provider is none: nobody can be an operator."""
+
+    def test_an_app_that_refuses_every_token_passes_with_nothing_not_run(self):
+        with mock.patch.dict("os.environ", {"SDS_OPERATOR_TOKEN": ""}):
+            status, out = run(load(), "--base-url", serving(self, Handler), "--no-operator")
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("NOT RUN", out)
+        self.assertIn("GET /api/admin/logs with a token nobody issued answers 401 AUTH-4101",
+                      out)
+
+    def test_an_app_that_answers_a_token_nobody_issued_fails(self):
+        status, out = run(load(), "--base-url", serving(self, LogsOpenToAnyToken),
+                          "--no-operator")
+        self.assertEqual(status, 1, out)
+        self.assertIn("FAIL     GET /api/health with a token nobody issued", out)
+
+    def test_a_token_given_for_an_app_without_operators_is_refused_as_an_argument(self):
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            load().main(["--base-url", "http://127.0.0.1:9", "--no-operator",
+                         "--operator-token", "x"])
 
 
 class ClientErrorsTest(unittest.TestCase):

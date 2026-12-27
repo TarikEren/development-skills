@@ -11,7 +11,8 @@ and this script restates none of it. On top of that it checks what a schema
 cannot express: that X-Request-Id is echoed, or replaced when malformed; that
 a request without a credential gets 401 AUTH-4100; and, given an operator
 token (or SDS_OPERATOR_TOKEN), that each bad query parameter gets the
-code the selection procedure gives it. For POST /api/client-errors it checks
+code the selection procedure gives it. With --no-operator, for an app nobody
+signs in to, it checks instead that a token is refused with 401 AUTH-4101. For POST /api/client-errors it checks
 that a report from another site gets 403 PERM-4153, that a report needs no
 credential, that a route the app does not serve gets 400 VAL-4006, and that a
 report from the app's own origin and page, --origin and --client-route, is
@@ -171,7 +172,7 @@ def origin_of(url: str) -> str:
 
 def run_checks(base_url: str, token: str | None, schemas: Schemas,
                origin: str | None = None,
-               client_route: str = "/") -> list[tuple[str, list[str] | NotRun]]:
+               client_route: str = "/", no_operator: bool = False) -> list[tuple[str, list[str] | NotRun]]:
     """Every check, as (name, problems) pairs: an empty list is a pass, a NotRun a check
     that could not run."""
     results: list[tuple[str, list[str] | NotRun]] = []
@@ -233,6 +234,14 @@ def run_checks(base_url: str, token: str | None, schemas: Schemas,
             f"GET /api/admin/logs{query} answers 400 {code}",
             lambda q=query, c=code: endpoint("/api/admin/logs", q, with_token=True,
                                              expect=(400,), expect_code=c)))
+    if no_operator:
+        # Nobody signs in to this app, so a token is one that no one could have issued.
+        operator_checks = []
+        token = "conformance-" + secrets.token_hex(8)
+        for path in ("/api/health", "/api/admin/logs"):
+            results.append((
+                f"GET {path} with a token nobody issued answers 401 AUTH-4101",
+                endpoint(path, with_token=True, expect=(401,), expect_code="AUTH-4101")))
     for name, check in operator_checks:
         results.append((name, check() if token else NotRun(
             "it needs --operator-token, or SDS_OPERATOR_TOKEN")))
@@ -280,21 +289,27 @@ def main(argv: list[str] | None = None) -> int:
                                                  "endpoints.")
     parser.add_argument("--base-url", required=True,
                         help="where the service under test is listening")
-    parser.add_argument("--operator-token", default=os.environ.get("SDS_OPERATOR_TOKEN"),
+    parser.add_argument("--operator-token",
                         help="an operator token, enabling the authenticated checks")
+    parser.add_argument("--no-operator", action="store_true",
+                        help="the app has no identity provider: check that it refuses "
+                             "every token instead")
     parser.add_argument("--origin",
                         help="the origin the app's pages are served from, when it is not "
                              "the base URL's, as behind a proxy")
     parser.add_argument("--client-route", default="/",
                         help="a route template the app serves a page at (default: /)")
     args = parser.parse_args(argv)
+    if args.no_operator and args.operator_token:
+        parser.error("--no-operator says nobody can hold an operator token")
+    token = args.operator_token or os.environ.get("SDS_OPERATOR_TOKEN")
     if MISSING:
         print(f"not run: the conformance check needs {MISSING!r}, which is not installed. "
               f"Install what it needs with\n    pip install -r {REQUIREMENTS}")
         return 2
     try:
-        return report(run_checks(args.base_url, args.operator_token, Schemas(),
-                                 args.origin, args.client_route))
+        return report(run_checks(args.base_url, token, Schemas(), args.origin,
+                                 args.client_route, args.no_operator))
     except Unreachable as error:
         print(f"not run: the service could not be reached at {error}")
         return 2
