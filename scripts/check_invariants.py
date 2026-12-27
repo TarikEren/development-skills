@@ -432,10 +432,8 @@ def main() -> int:
         fail("invariant 12", f"README.md's Skills table names {stray!r}, which is not a skill")
 
     # 13. sds-auth's Requirements by endpoint table restates every endpoint
-    # the schemas define, with the principal each requires. A reader protects
-    # an endpoint from that table, so an endpoint missing from it, or listed
-    # with another principal, is one protected differently from its schema.
-    # A security scheme's principal is the role its description says the
+    # the schemas define, with its principal: a row missing or wrong is an
+    # endpoint protected differently from its schema. A security scheme's principal is the role its description says the
     # credential's roles hold; an empty security list is "None".
     schemes = {}
     for source, doc in ((OPENAPI, spec),):

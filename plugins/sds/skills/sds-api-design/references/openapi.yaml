@@ -650,15 +650,10 @@ components:
                 free:
                   $ref: "#/components/schemas/Gigabytes"
 
-    # The six emitted fields, defined once for the whole estate. Kept separate
-    # from LogRecord so that a schema adding a field — a store's own row
-    # identifier — can compose this rather than copy it. It
-    # deliberately constrains nothing about extra properties; the schemas that
-    # compose it do that.
-    #
-    # The rules sds-logging/references/log-record.md states for these fields
-    # are enforced here, not only described there: this schema wins where the
-    # two disagree, so a rule it omitted would be a rule it overrode.
+    # The six emitted fields, defined once, so a schema adding one composes this
+    # rather than copy it. Extra properties are for that schema to constrain.
+    # The rules sds-logging/references/log-record.md states for them are enforced
+    # here: this schema wins where the two disagree.
     LogFields:
       type: object
       required: [id, timestamp, severity, type, code, message]
