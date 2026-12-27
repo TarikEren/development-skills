@@ -1,0 +1,9 @@
+# LF everywhere: the scripts, hooks and CI files here run on Linux, and CRLF
+# breaks a shebang line.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
