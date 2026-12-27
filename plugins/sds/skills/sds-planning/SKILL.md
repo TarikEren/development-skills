@@ -1,11 +1,11 @@
 ---
 name: sds-planning
-description: Specifications and build planning. Use when writing, changing or reviewing a service's specification — its decisions, build items and acceptance criteria — when a rule is missing and has to be asked, when ordering the build into stages with exit criteria, and when writing a stage's plan for the stage loop, in the project's test order; and when checking a specification, or the tests' citations of its acceptance criteria, with the checker that ships with this skill.
+description: Specifications and build planning. Use when writing, changing or reviewing a project's specification — its decisions, build items and acceptance criteria — when a rule is missing and has to be asked, when ordering the build into stages with exit criteria, and when writing a stage's plan for the stage loop, in the project's test order; and when checking a specification, or the tests' citations of its acceptance criteria, with the checker that ships with this skill.
 ---
 
 # Specifications and Planning
 
-Every service is built from a specification in one format: decisions
+Every project is built from a specification in one format: decisions
 that say what is in force, build items that say what to make, and acceptance
 criteria that say how to tell it is made. The format exists for what is
 downstream of it:
@@ -26,7 +26,8 @@ The keywords MUST, SHOULD and MAY are used as in RFC 2119.
   the stage plan, each with the reason for it.
 - `references/example/README.md` and `references/example/widgets.md` — a small,
   complete specification set in this format. The checker's own tests hold it
-  consistent, so it is always a valid model.
+  consistent, so it is always a valid model. The product and the stack it names
+  are its own, and no project's default.
 - `${CLAUDE_SKILL_DIR}/scripts/check_specs.py` — the checker (**Checking**).
 
 Paths such as `sds-testing/SKILL.md` name a file in another skill of this
@@ -50,7 +51,7 @@ its skeleton. This skill says what they hold.
 
 ## The specification set
 
-Every service MUST have a specification in this format. In a
+Every project MUST have a specification in this format, of any kind. In a
 monorepo each release unit has its own.
 
 The set is a README and one area file per subject:
@@ -172,8 +173,9 @@ tests (`sds-testing/SKILL.md`, **Acceptance tests**). So each criterion has to
 be checkable by itself:
 
 - **One behaviour, observable from outside the code**: a response, a stored
-  row, an audit record, what a user sees, a refusal. It names only what the
-  contract exposes; never a function, a class or a query.
+  row, an audit record, what a user sees, what a command prints and the status it
+  exits with, what an exported function returns, a file written, a refusal. It names only what the
+  contract exposes; never an internal function, class or query.
 - **Written as a condition and its result**: *When* an action happens, the
   result; *If* a condition holds, the result. A criterion with no condition is
   usually two criteria, or none.
@@ -280,8 +282,8 @@ writes it, because each must not shape what the other is held to.
 | Part | Holds |
 |---|---|
 | The stage | Its items, its exit criterion, and the *Pending* rules in force for it |
-| The contract | The API surface with its error codes, the data model with its migrations, the UI with its accessible names and dictionary keys, and the test seams. The acceptance tests reach the code only through it |
-| The skeleton | Under tests first, the task that builds the contract's surface before any behaviour: exports with their final names and signatures that throw a not-implemented error, endpoints at their final paths that answer `SYS-5000`, and the test seams. It guesses no name or type, so the tests compile and fail for the missing behaviour. None under implementation first |
+| The contract | Everything outside code or a person reaches the product by, per **The contract by kind**, with the test seams. The acceptance tests reach the code only through it |
+| The skeleton | Under tests first, the task that builds the contract's surface before any behaviour: each part of it at its final name and shape, answering that it is not implemented, per **The contract by kind**, and the test seams. It guesses no name or type, so the tests compile and fail for the missing behaviour. None under implementation first |
 | The tasks | In order. Each names the criteria it closes, its *Done when*, and the test tier for each criterion, per `sds-testing/SKILL.md` |
 | Fixtures and helpers | The data each tier needs, and the helpers to reuse or add |
 
@@ -289,8 +291,22 @@ The acceptance criteria are the cases, so the plan cites them and never
 restates them: a restated criterion drifts from its source, and then the
 tests follow whichever copy their author read.
 
+### The contract by kind
+
+A product holds the rows it has, and most have more than one:
+
+| It has | The contract names | Its skeleton |
+|---|---|---|
+| An API | Paths or operations, inputs, outputs, error codes | Each at its final path, answering `SYS-5000` |
+| Stored data | The data model and its migrations, or the file format | Per **Skeleton** in `sds-database/SKILL.md` |
+| A screen | Each page or window, the accessible names of what a person uses, and the keys of its texts | Each one opens, and is empty |
+| A command line | The commands, their options and input, what goes to standard output and to standard error, and each exit status | Each command is accepted, says it is not implemented, and exits with a status no other outcome has |
+| Exported code | Names, signatures, and the errors a caller can meet | Each export fails with a not-implemented error |
+| Scheduled or queued work | What starts it, its input, its output, and what a failed run leaves behind | It starts, and fails as not implemented |
+| A device or a protocol | Messages, signals, timings and units | Each message is answered as not implemented |
+
 **The contract names the surface, and decides no behaviour.** Everything it says
-the service does traces to a criterion, a decision or an `sds-*` skill. A rule
+the product does traces to a criterion, a decision or an `sds-*` skill. A rule
 that comes up while writing it, such as which of two refusals comes first or
 what a call returns, goes into the specification first: a decision, *Default*
 where the team may choose it, and a criterion when it can be seen from outside.
@@ -336,7 +352,7 @@ A stage is built in this loop. Each step's own skill is normative for it:
      the acceptance tests' folders;
    - each Minor finding still open has been listed to the user;
    - the coverage floor, the typecheck, the linter and the production build
-     pass. Whoever runs the loop runs them here, whatever a role reported: the
+     pass, those the stack has per **The stack** in `sds-project/SKILL.md`. Whoever runs the loop runs them here, whatever a role reported: the
      reviewer does not build, and a developer's build came before the last fix.
 
 ```bash

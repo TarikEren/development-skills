@@ -1,7 +1,7 @@
 # Project kit
 
 What a project generator takes from this repository so that every new
-service starts on the `sds` conventions, and what each
+project, of any kind and in any language, starts on the `sds` conventions, and what each
 generated project runs to stay on them.
 
 ## What the generator does
@@ -37,6 +37,10 @@ generated project runs to stay on them.
    project whose tests follow its language's usual layout needs no file. It MAY
    also write `.sds/time-zone`, a fixed offset such as `+03:00`, when the
    user wants `Change-Id` timestamps in local time rather than UTC.
+6. **Leaves the other facts to the assistant**, or asks for them itself:
+   `.sds/project-kind` first, because it decides which rules and which other facts
+   the project needs. In a monorepo each unit records its own, and lists its shared
+   folders in `.sds/depends-on` where pnpm's manifests do not.
 
 In a monorepo, the generator writes a new app's directory
 and never copies `template/`: the monorepo's root already holds the settings
@@ -53,7 +57,7 @@ instead.
 
 Nor this repository's own `CLAUDE.md`, `.gitattributes` or
 `scripts/check_invariants.py`. They describe editing the specifications, not
-building a service.
+building a project.
 
 ## The role controls
 

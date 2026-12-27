@@ -12,6 +12,20 @@ and their `details`, unknown input and lists apply to every one of them.
 Status codes, methods, headers and paths apply where the API is HTTP; a server
 action's result is the envelope itself.
 
+An API another protocol carries keeps the codes, the `details` and the
+correlation, in the place that protocol has for them:
+
+| Carried by | A failure is |
+|------------|--------------|
+| GraphQL | An entry of `errors`, whose `extensions` hold the `code`, the `details` and the correlation id. The HTTP status follows the protocol |
+| gRPC and similar | The protocol's nearest status, with the code, the `details` and the correlation id in its error details |
+| A queue or an event stream | A record in the log, and the message moved where failed messages go, with its code. The correlation id travels in the message's headers, or a field where it has none |
+| A socket | A message holding the error envelope, for the request it answers |
+
+Only a service serves an API. A project of another kind takes
+`references/service-calls.md` alone, where it calls one, per **The kind** in
+`sds-project/SKILL.md`.
+
 An API written to them reads the same to every caller, whether that caller is
 another service or the app's own page: a failure is a code and its `details`,
 never a shape one framework happened to suggest.
@@ -20,7 +34,7 @@ Every API contains standard and specialized endpoints.
 
 ## Standard API Endpoints
 
-Every app MUST expose these five, with identical paths and schemas:
+Every service MUST expose these five, with identical paths and schemas:
 
 | Endpoint | Is | Principal |
 |----------|-----|-----------|

@@ -149,12 +149,17 @@ the table does not hold is listed by the units that are built from it.
 In a monorepo, each release unit is versioned on its own, from the commits in
 its **Release range**, so everything below applies to one unit at a time.
 
-These versions name releases of a deployed service or of a published
-library. For a service, nothing resolves them as a dependency range, so the
+These versions name releases of a deployed service, of a published library, or of
+a program people install. For a service, nothing resolves them as a dependency range, so the
 version tells a reader what kind of change they are about to receive. For a
 library, dependents do resolve them, so the same rules are also its
 compatibility promise: a change that breaks any caller of its public exports
-is breaking, whether or not the library's own tests changed.
+is breaking, whether or not the library's own tests changed. For a program, what
+others build on is its commands, options, exit statuses, the output meant for
+other programs, its settings and the files it reads: a change that fails a script,
+or that cannot open an earlier version's file, is breaking. A platform or a
+registry that wants another form of number, such as a store's build number, gets
+one derived from this version.
 
 The version is the one the release's commits imply, per the versioning rules in
 `SKILL.md`. Applied to the whole set of commits in the release, highest match

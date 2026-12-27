@@ -21,6 +21,11 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
 
 ## Type
 
+"The API or UI" below is whatever people or other programs use the project by: a
+screen, an endpoint, a command and its output, an exported function, a file
+format, or in a project that holds documents or definitions, what they say.
+
+
 | Type | Definition |
 |------|-------------|
 | feat | Commits that add, change or remove a feature of the API or UI |

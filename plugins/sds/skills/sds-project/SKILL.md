@@ -260,7 +260,7 @@ one of them changes.
 | `release-notes` | The release notes, one file per release | `/release-notes/{version}.md` | With each release | `sds-commit/references/release-notes.md` |
 | `tests-readme` | The tests README, where the project keeps one | `/tests/README.md` | With the first helper or tier it describes | `sds-testing/SKILL.md` |
 
-- **Each path starts at the service's directory**: the repository's root, or
+- **Each path starts at the unit's directory**: the repository's root, or
   in a monorepo the release unit's directory, per **Release units** in
   `sds-commit/references/release-notes.md`. An app's documents then travel
   with the app.
@@ -288,7 +288,7 @@ python ${CLAUDE_SKILL_DIR}/scripts/set_up_docs.py --except review-record
 1. **Read the project's own conventions first**, for a document it keeps
    elsewhere, and look for one they do not mention. Leave each out with
    `--except`.
-2. **Run the script** in the service's directory, or give it as `--path`. The
+2. **Run the script** in the unit's directory, or give it as `--path`. The
    first form creates what the table marks *At initialization*; naming
    `questions` or `stage-plan` creates that one. Each file is the skeleton its
    own skill gives, and a file that exists is never changed.

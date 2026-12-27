@@ -19,6 +19,9 @@ named. This skill, as every `sds-*` skill does, outranks them where they
 disagree. If the project says the data layer has not been chosen yet, stop
 and ask before creating any of it.
 
+It is written for a relational database behind a server, where most of its rules
+are needed. **Other stores**, below, says how they carry over to the rest.
+
 The keywords MUST, SHOULD and MAY are used as in RFC 2119.
 
 Paths such as `sds-logging/references/log-record.md` name a file in another
@@ -252,7 +255,31 @@ A data change is handed to the server developer as a contract, in the report:
   and what would be lost; the user decides. Never get around the refusal: not
   with a consent variable, not with hand-written SQL, not with another tool.
 
-## 9. Before handing back
+## 9. Other stores
+
+- **A store without SQL**, such as a document, key-value, graph or search store,
+  keeps every rule here that its engine can carry. The schema's source of truth
+  is a schema the engine enforces, or else the one module every write goes
+  through, and a drift check samples stored records against it.
+- **An invariant the engine cannot enforce** is enforced in that module, through
+  the engine's conditional or atomic write and never a separate read. The data
+  contract names each one, because no constraint holds it against another
+  writer.
+- **Queries take values as values**, never spliced into a query, a filter or a
+  script. An operator that arrives inside input is refused at the boundary.
+- **Data on a person's device**, in an embedded database or a file the program
+  writes, is migrated by the program when it opens it, from **every** version ever
+  released, because nobody can say which one a device holds. The version is stored
+  in the data. The migration works on a copy or in one transaction, so a program
+  stopped halfway leaves the old data usable, and a file from a newer version is
+  refused and left unchanged. Expand and contract, and locks, matter only where two
+  versions run at once.
+- **A file format other programs read** is a contract, like an API: a change to it
+  is breaking when an earlier reader fails on it.
+- **A warehouse, a lake or a dataset** keeps its raw input unchanged, and each
+  derived table is rebuilt from it. Loading the same input twice changes nothing.
+
+## 10. Before handing back
 
 - The schema's authority, the generated client and the migrations agree: the
   drift check passes, or you said why it could not run.

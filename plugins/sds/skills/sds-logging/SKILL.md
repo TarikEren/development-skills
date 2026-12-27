@@ -5,6 +5,11 @@ description: Logging and error code conventions. Use when adding log statements,
 
 # Logging and Error Codes
 
+This skill is for a service and a job. An application, a library and any other
+project take **What MUST NOT be logged** alone, per **The kind** in
+`sds-project/SKILL.md`: a program's messages to the person running it, and a
+library's calls to its caller's logger, follow their own language's conventions.
+
 Every app writes log records in one format, to its own outbox and,
 where the project has one, to its log aggregator, and identifies its failures
 with error codes. Both are cross-service contracts: an operator

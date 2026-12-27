@@ -48,6 +48,7 @@ implement. Treat a change here as an API change, not a docs tweak.
 - `.sds/software-id` — this repository's own software id, `sds`
 - `.sds/test-order` and `.sds/git-provider` — this repository's own
   recorded choices, per `sds-project`: tests first, on GitHub
+- `.sds/project-kind` — `other`: this repository holds specifications
 - `.sds/time-zone` — `+03:00`, the zone this repository's `Change-Id`
   timestamps are in
 - `.sds/test-paths` — which paths count as tests here, for the kit's test
@@ -84,11 +85,14 @@ one is normative and the other says so:
 | The roles and the user roles | `sds-auth/references/credentials.md`, its **Roles** table and its **User roles** section |
 | The test rule, the test order and its exemptions | `sds-testing/SKILL.md` — `sds-commit/SKILL.md` defines only the trailer that names an exemption |
 | A project's facts and services: the files under `.sds/`, their values and fields, and when they are asked | `sds-project/SKILL.md` — the software id's format and allocation stay in `sds-logging/references/log-record.md` |
+| Which skills and rules apply to a project, and which rule wins | `sds-project/SKILL.md`, its **The kind** and **Which rule wins** sections — a skill that does not apply to every kind says so and refers there |
+| What each kind's configuration comes from | `sds-config/SKILL.md`, its **By kind** table |
 | Where a project's documents go | `sds-project/SKILL.md`, its **Documents** table — every other skill names a document and refers there, and says only what it holds. `set_up_docs.py` beside it holds the same paths, and its unit tests compare the two |
 | The comment limits: 5 lines a block, 30 words a line | `sds-project/SKILL.md`, its **Comments** section |
 | Configuration: one module, validation before ready, declared values, secrets | `sds-config/SKILL.md` — the variable names are fixed where their values are defined: `LOG_LEVEL` and the transport's in `sds-logging/SKILL.md`, the authentication values' in `sds-auth/references/credentials.md`; and `sds-logging/references/log-record.md` keeps the software id out of configuration |
 | Contract test cases | `sds-testing/references/contract-tests.md` — each case restates one assertion; its code, status or field stays normative in the source the case names |
 | Release units: attribution, trailers and a unit's release range | `sds-commit/references/release-notes.md`, its **Release units** section — `mint_change_id.py` implements attribution for the staged change, the kit's `units.py` applies the same code to commits already made, and `SKILL.md` restates the trailers and the scope of a breaking commit |
+| What a unit is built from outside its directory, and the root files | `sds-commit/references/release-notes.md`, its **What a unit is built from** and **Root files** sections — `mint_change_id.py` implements both |
 | Schema and migration practice | `sds-database/SKILL.md` — the codes a database failure takes stay normative in `sds-logging/references/code-prefixes.md`, and the test-database guard in `sds-testing/SKILL.md` |
 
 When two disagree, the normative one is right and the other gets corrected.
