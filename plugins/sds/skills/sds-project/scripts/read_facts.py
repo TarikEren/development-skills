@@ -5,8 +5,10 @@
 
 A NAME is a fact, such as test-order, or a service, as services/{capability}.
 Each is read from the nearest .sds/ above DIR (the working directory by
-default), never past the repository's root, per sds-project/SKILL.md. Every
-fact and every service found is read unless some are named.
+default), never past the repository's root, per sds-project/SKILL.md. Unless
+some are named, it reads every fact and service the project's kind needs, and
+every other one recorded. A release unit's kind is its own: it is never taken
+from the monorepo's root.
 
 A fact prints as fact=value. A service is .sds/services/{capability}.md,
 whose opening Key: value lines say whether it is used, and, when it is, what
@@ -28,10 +30,19 @@ SOFTWARE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # Each fact and its allowed values; None means a format instead of a list.
 FACTS: dict[str, tuple[str, ...] | None] = {
     "software-id": None,
-    "git-provider": ("github", "gitlab"),
-    "identity-provider": ("entra-id", "keycloak"),
+    "project-kind": ("service", "job", "application", "library", "other", "monorepo"),
+    "git-provider": ("github", "gitlab", "other", "none"),
+    "identity-provider": ("entra-id", "keycloak", "other", "none"),
     "test-order": ("tests-first", "implementation-first"),
 }
+KIND = "project-kind"
+# The facts and services only some kinds need, per **The kind** in SKILL.md.
+NEEDED_BY = {
+    "identity-provider": ("service", "job", "application"),
+    "log-aggregator": ("service", "job"),
+}
+# Whose value other names a provider that its service file describes.
+DESCRIBED = ("git-provider", "identity-provider")
 # Read when recorded, and never reported missing: without it the zone is UTC.
 TIME_ZONE = "time-zone"
 OFFSET = re.compile(r"^(?:UTC|[+-](?:0\d|1[0-4]):[0-5]\d)$")
@@ -39,14 +50,14 @@ OFFSET = re.compile(r"^(?:UTC|[+-](?:0\d|1[0-4]):[0-5]\d)$")
 CAPABILITY = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 SCHEMA = re.compile(r"^[a-z][a-z0-9_]*$")
 FIELD = re.compile(r"^([A-Z][A-Za-z ]*?):\s*(.*?)\s*$")
-# Determined at initialization, because every app needs the answer.
-REQUIRED = ("log-aggregator",)
 STATUS = ("used", "not used")
 WHEN_USED = ("Service", "Purpose", "Reached by", "Interface")
-# The fields a capability adds when it is used, each with its allowed values.
-ADDED: dict[str, dict[str, tuple[str, ...]]] = {
+# The fields a capability adds when it is used, each with its allowed values;
+# None means any text.
+ADDED: dict[str, dict[str, tuple[str, ...] | None]] = {
     "log-aggregator": {"Delivery": ("collected", "pushed"), "Retention": ("meets", "short")},
     "database": {"Shared": ("yes", "no")},
+    "identity-provider": {"Issues": ("tokens", "sessions"), "Principal key": None},
 }
 
 
@@ -70,10 +81,36 @@ def find(name: str, start: Path) -> Path | None:
     return None
 
 
-def capabilities(start: Path) -> list[str]:
-    """Every capability a services file above start names, and the required ones."""
+def find_kind(start: Path) -> Path | None:
+    """The kind's file, unless a release unit lies between it and start: the unit's
+    own kind is then missing, and the one above is the monorepo's."""
+    kind, unit = find(KIND, start), find("software-id", start)
+    if kind and unit and kind.parent != unit.parent and kind.parent.parent in unit.parents:
+        return None
+    return kind
+
+
+def kind_of(start: Path) -> str | None:
+    """The project's kind, when it is recorded and valid."""
+    path = find_kind(start)
+    value = path.read_text(encoding="utf-8").strip() if path else None
+    return value if value in FACTS[KIND] else None
+
+
+def is_needed(name: str, kind: str | None) -> bool:
+    """Whether a kind of project needs a fact or a service. Nothing that depends on
+    the kind is asked before the kind is known."""
+    return name not in NEEDED_BY or kind in NEEDED_BY[name]
+
+
+def capabilities(start: Path, kind: str | None) -> list[str]:
+    """Every capability a services file above start names, and the ones needed."""
     root = repository_root(start)
-    found = set(REQUIRED)
+    found = {"log-aggregator"} if is_needed("log-aggregator", kind) else set()
+    for fact in DESCRIBED:
+        path = find(fact, start)
+        if path and path.read_text(encoding="utf-8").strip() == "other":
+            found.add(fact)
     for folder in (start, *start.parents):
         services = folder / ".sds" / "services"
         if services.is_dir():
@@ -116,6 +153,8 @@ def fields(text: str) -> tuple[dict[str, str], list[str]]:
 def service_problems(capability: str, found: dict[str, str]) -> list[str]:
     wrong = []
     status = found.get("Status")
+    if capability in DESCRIBED and status == "not used":
+        wrong.append(f"a {capability} that is not used is the fact {capability}=none")
     if status not in STATUS:
         wrong.append(f"Status {status!r} is not one of {', '.join(STATUS)}")
     if not found.get("Answered by"):
@@ -126,7 +165,9 @@ def service_problems(capability: str, found: dict[str, str]) -> list[str]:
         if not found.get(name):
             wrong.append(f"{name} is missing, which a used service needs")
     for name, allowed in ADDED.get(capability, {}).items():
-        if found.get(name) not in allowed:
+        if allowed is None:
+            wrong += [] if found.get(name) else [f"{name} is missing, which {capability} needs"]
+        elif found.get(name) not in allowed:
             wrong.append(f"{name} {found.get(name)!r} is not one of {', '.join(allowed)}")
     # A shared database names the one schema the app owns, per sds-database.
     if capability == "database" and found.get("Shared") == "yes":
@@ -177,13 +218,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"NOT RUN - {'; '.join(unknown)}")
         return 2
     if not args.names:
-        facts, services = list(FACTS), capabilities(start)
+        kind = kind_of(start)
+        facts = [fact for fact in FACTS if is_needed(fact, kind) or find(fact, start)]
+        services = capabilities(start, kind)
         if find(TIME_ZONE, start):
             facts.append(TIME_ZONE)
 
     missing = invalid = 0
     for fact in facts:
-        path = find(fact, start)
+        path = find_kind(start) if fact == KIND else find(fact, start)
         if path is None and fact == TIME_ZONE:
             print("time-zone=UTC")
             continue
@@ -193,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         value = path.read_text(encoding="utf-8").strip()
         wrong = problem(fact, value)
+        if fact == KIND and value == "monorepo" and path.parent.parent != repository_root(start):
+            wrong = "is the kind of a repository's root alone: record what this unit is"
         if wrong:
             print(f"{fact}: {value!r} in {path} {wrong}")
             invalid += 1
