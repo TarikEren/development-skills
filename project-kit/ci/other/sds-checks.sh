@@ -1,20 +1,19 @@
 #!/bin/sh
 # The sds kit's checks, for a git provider with no CI file of its own, or none.
-# KIT_REF moves with the pin in .claude/settings.json, in the same ops commit.
-#
-#   sh sds-checks.sh range BASE HEAD   the commits a pull request or a push adds
-#   sh sds-checks.sh tag TAG           a release tag: v1.4.0, or inventory/v1.4.0
-#
-# It needs git, with the full history fetched, and Python 3.10 or later. It exits 0
-# when every check passed, 2 when one could not be run, and 1 otherwise.
+# It needs git with the full history, and Python 3.10 or later. It exits 0 when
+# every check passed, 2 when one could not be run, and 1 otherwise.
 set -eu
 
+# KIT_REF moves with the pin in .claude/settings.json, in the same ops commit.
 KIT_REPOSITORY=TarikEren/development-skills
 KIT_REF=v0.0.0
 KIT=.sds-kit
 
 usage() {
-  echo "usage: sh sds-checks.sh range BASE HEAD | sh sds-checks.sh tag TAG" >&2
+  cat >&2 <<'EOF'
+usage: sh sds-checks.sh range BASE HEAD   the commits a pull request or a push adds
+       sh sds-checks.sh tag TAG           a release tag: v1.4.0, or inventory/v1.4.0
+EOF
   exit 2
 }
 

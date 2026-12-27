@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Create a service's missing documents, each from the skeleton its own skill gives.
+"""Create a project's missing documents, each from the skeleton its own skill gives.
 
     python set_up_docs.py [--path DIR] [--except NAME ...] [NAME ...]
 
 A NAME is a document of the **Documents** table in sds-project/SKILL.md. With
-none, it creates what every service has from the start: the specification's
+none, it creates what every project has from the start: the specification's
 README and each reviewer's record. --except leaves out a document the project
 already keeps somewhere else, so that it never gets a second copy.
 
-The files go in the service's directory: the nearest one at or above DIR (the
+The files go in the unit's directory: the nearest one at or above DIR (the
 working directory by default) that holds .sds/software-id, never past the
-repository's root. A monorepo's root is no service, and is refused.
+repository's root. A monorepo's root is no unit, and is refused.
 
 An existing file is kept as it is. It exits 0 when every document asked for
 exists, and 2 when it could not run and created nothing. It needs only the
@@ -30,10 +30,10 @@ REVIEWS = "docs/review_findings/"
 
 
 class Document(NamedTuple):
-    files: tuple[str, ...]  # What is created, from the service's directory
+    files: tuple[str, ...]  # What is created, from the unit's directory
     source: str             # The skill document holding its skeleton
     heading: str            # The section whose first fenced block is the skeleton
-    at_set_up: bool         # Whether every service has it from the start
+    at_set_up: bool         # Whether every project has it from the start
 
 
 # The locations are SKILL.md's, in its Documents table; the unit tests hold these to it.
@@ -85,9 +85,9 @@ def units_below(service: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Create a service's missing documents.")
+    parser = argparse.ArgumentParser(description="Create a project's missing documents.")
     parser.add_argument("--path", type=Path, default=Path.cwd(),
-                        help="the service's directory, or a file or folder in it")
+                        help="the unit's directory, or a file or folder in it")
     parser.add_argument("--except", dest="skipped", action="append", default=[], metavar="NAME",
                         help="a document the project keeps elsewhere; may be repeated")
     parser.add_argument("names", nargs="*", help=", ".join(DOCUMENTS))
