@@ -613,7 +613,7 @@ code exists, prove each new or changed test, in either order:
    branch's result. Change nothing else, and never the test.
 3. **Run the test there.** It must go red on the rule's own assertion, not a
    setup error, a missing mock or a type error.
-   The project kit's `test:prove` does this for a developer: `new` makes the
+   The project kit's `/.claude/roles/prove.py` does this for a developer: `new` makes the
    copy without the files their role does not see, `run` runs their tests in
    it, and `remove` deletes it.
 4. **Delete the copy**, and report the rule broken and the failure seen.

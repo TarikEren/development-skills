@@ -6,14 +6,17 @@
 Each tier of roles.json beside this file has a command that runs it, the report
 that command writes (Jest's or Vitest's JSON, or JUnit XML), and the option its
 runner takes a title filter with. The filter goes at the command's end, or where
-the command has "{filter}", for a runner that takes no option after its files.
-What the runner prints is kept back.
+the command has "{filter}", for a runner that takes no option after its files. An
+option with {} in it holds the title itself, as in "--tests=*{}*". A tier may also
+have ids, how its tests' names write WID-30.AC6: "WID_30_AC6" or "wid_30_ac6". Its
+report may be a pattern, for a runner that writes a file for each class. What the
+runner prints is kept back.
 
 A developer sees each acceptance test's title and status and, for a failure, its
 kind: not implemented, wrong result, error or timeout. They see the messages of
 their own tests, which are those outside roles.json's acceptance paths. A test
-whose file cannot be told is treated as an acceptance test. A tester sees every
-message. Either way a message is shown without its stack frames, code frames and
+whose file cannot be told is treated as an acceptance test, unless its tier says
+that it is the developer's own. A tester sees every message. Either way a message is shown without its stack frames, code frames and
 file paths, which name the code's side. What an error itself says is kept, and
 that can still name something of it.
 
@@ -43,7 +46,12 @@ FRAME = re.compile(
     r"\s+at (?:.+ \((?:.*:\d+|<anonymous>|native(?: code)?|index \d+)\)|[\w.$<>`\[\]]+\(.*\)"
     r"|(?:async )?\S*[/\\]\S*:\d+|node:\S+|<anonymous>|.+ in .+:line \d+)\s*\{?\s*"
     r"|\s*\u276f .+|\s*\.{3} \d+ more\s*|\S*@\S+:\d+:\d+"
-    r"|\s*>?\s*\d+ ?\|.*|\s+\|[\s^~]*")
+    r"|\s*>?\s*\d+ ?\|.*|\s+\|[\s^~]*"
+    # Go's panics, Rust's backtraces, PHP's and Ruby's traces.
+    r"|goroutine \d+ \[.*\]:|[\w./*()\[\]-]+\.[\w.*()\[\]]+\((?:0x[\da-f?]+|\.\.\.|[, {}?])*\)"
+    r"|(?:created by .+|\s+\S+\.go:\d+(?: \+0x[\da-f]+)?)|stack backtrace:"
+    r"|\s*\d+: (?:0x[\da-f]+ - )?[\w<>:$&, {}.#\[\]-]*::[\w<>:$&, {}.#\[\]-]*"
+    r"|\s*# \S+:\d+(?::in .*)?|#\d+ (?:\S+\(\d+\): .*|\{main\})")
 # Node's own runner wraps the error a test threw in one of its own, and lists its details.
 NODE_CAUSE = re.compile(r"^  cause: ((?!').*?)(?:\n\}\s*)?\Z", re.M | re.S)
 NODE_INLINE = re.compile(r"\[?Error(?: \[ERR_TEST_FAILURE\])?: (.*?)\]? \{\s+code: 'ERR_TEST_FAILURE'.*", re.S)
@@ -52,13 +60,21 @@ NODE_DETAIL = re.compile(r"^  (?:generatedMessage: \w+|operator: '[^']*'|diff: '
                          r"|code: 'ERR_ASSERTION'),?\n?", re.M)
 PYTEST = re.compile(r"E(?! *\+  (?:where|and) )(?: {2,}|$)")
 PATH = re.compile(r"[\w@.~$\\/:\[\]-]*[/\\:][\w@.~$\\/:\[\]-]*")
-SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|py|java|kt|cs|go|rb|php)$")
+SOURCE = re.compile(r"\.(?:[cm]?[jt]sx?|py|java|kts?|scala|groovy|cs|fs|vb|go|rb|php|rs|swift|mm?"
+                    r"|c|cc|cpp|cxx|hh?|hpp|exs?|dart|zig|clj|hs|ml|erl|jl|nim|lua|sh)$")
 # The first that matches names the kind; anything else is an error.
 KINDS = (
-    ("not implemented", re.compile(r"not[ -]?implemented|\bSYS-5000\b", re.I)),
-    ("timeout", re.compile(r"\btimed out\b|\btime-?out\b", re.I)),
-    ("wrong result", re.compile(r"\bexpect(?:ed)?\b|\bassert(?:ion)?(?:error)?\b", re.I)),
+    ("not implemented", re.compile(r"\bnot[ -]?(?:yet )?implemented|\bSYS-5000\b"
+                                   r"|\bNotImplemented|\bunimplemented\b", re.I)),
+    ("timeout", re.compile(r"\btimed out\b|\btime-?out\b|\bdeadline exceeded\b", re.I)),
+    ("wrong result", re.compile(r"\bexpect(?:ed)?\b|\bassert(?:ion|ing)?(?:error)?\b|\bXCTAssert"
+                                r"|\bnot equal\b|\bgot\b[\s\S]*\bwant(?:ed)?\b"
+                                r"|\bwant(?:ed)?\b[\s\S]*\bgot\b", re.I)),
 )
+
+
+# A criterion's id in a filter, whose dot may be escaped.
+CRITERION = re.compile(r"\b([A-Z][A-Z0-9]*)-(\d+)(?:\\?\.AC(\d+))?")
 
 
 class Outcome(NamedTuple):
@@ -176,23 +192,48 @@ def is_own(outcome: Outcome, acceptance: list[str]) -> bool:
     return False
 
 
+def reports(tier: dict) -> list[Path]:
+    """The tier's report, or each one its pattern names. No other file is ever deleted."""
+    if "*" not in tier["report"]:
+        return [path for path in (ROOT / tier["report"],) if path.is_file()]
+    return sorted(path for path in ROOT.glob(tier["report"])
+                  if path.is_file() and path.suffix in (".xml", ".json"))
+
+
+def as_named(grep: str, tier: dict) -> str:
+    """The filter, with each criterion's id as the tier's test names write it."""
+    ids = tier.get("ids")
+    if not ids:
+        return grep
+
+    def named(match: re.Match) -> str:
+        name = f"{match[1]}_{match[2]}" + (f"_AC{match[3]}" if match[3] else "")
+        return name.lower() if ids.islower() else name
+
+    return CRITERION.sub(named, grep)
+
+
 def run_tier(tier: dict, grep: str | None) -> tuple[list[Outcome], int]:
     """Each test's outcome, and the runner's own status. Raises when it did not run."""
-    report = ROOT / tier["report"]
-    report.unlink(missing_ok=True)  # an old report is not this run's
-    report.parent.mkdir(parents=True, exist_ok=True)  # git keeps no empty folder, and Node makes none
-    title = [tier["filter"], grep] if grep else []
+    for old in reports(tier):
+        old.unlink()  # an old report is not this run's
+    if "*" not in tier["report"]:  # git keeps no empty folder, and Node makes none
+        (ROOT / tier["report"]).parent.mkdir(parents=True, exist_ok=True)
+    title = [] if not grep else ([tier["filter"].replace("{}", grep)] if "{}" in tier["filter"]
+                                 else [tier["filter"], grep])
     command = list(tier["command"])
     at = command.index("{filter}") if "{filter}" in command else len(command)
     command[at:at + 1] = title
     status = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
-    if not report.is_file():
+    written = reports(tier)
+    if not written:
         raise ValueError("its runner wrote no report")
-    text = report.read_text(encoding="utf-8", errors="replace")
-    report.unlink()  # it holds what this output leaves out
-    outcomes = read_junit(text) if text.lstrip().startswith("<") else read_jest(json.loads(text))
-    return outcomes, status
+    texts = [report.read_text(encoding="utf-8", errors="replace") for report in written]
+    for report in written:
+        report.unlink()  # it holds what this output leaves out
+    return [outcome for text in texts for outcome in (
+        read_junit(text) if text.lstrip().startswith("<") else read_jest(json.loads(text)))], status
 
 
 def show(tier: str, outcome: Outcome, whole: bool) -> None:
@@ -218,6 +259,10 @@ def main() -> int:
         parser.error("--view is the project's to give, once")
     configuration = json.loads(CONFIGURATION.read_text(encoding="utf-8"))
     tiers = configuration["tiers"]
+    if args.view[0] == "developer" and not configuration["acceptance"]:
+        print(f"NOT RUN - {CONFIGURATION.name} does not say which tests are acceptance tests, so "
+              "none can be shown to a developer")
+        return 2
     unknown = [name for name in args.tiers if name not in tiers]
     if unknown or not tiers:
         print(f"NOT RUN - {', '.join(unknown) or 'any tier'} is not in {CONFIGURATION.name}")
@@ -225,8 +270,9 @@ def main() -> int:
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     not_run, broken = [], []
     for name in args.tiers or tiers:
+        grep = args.grep and as_named(args.grep, tiers[name])
         try:
-            outcomes, status = run_tier(tiers[name], args.grep)
+            outcomes, status = run_tier(tiers[name], grep)
         except (OSError, ValueError, KeyError, TypeError, ElementTree.ParseError) as error:
             reason = str(error) if type(error) is ValueError else type(error).__name__
             print(f"NOT RUN {name}: {reason}")
@@ -235,12 +281,12 @@ def main() -> int:
         if not outcomes:
             print(f"NO TEST {name}")
             continue
-        if args.grep and ignored(outcomes, args.grep):
+        if grep and ignored(outcomes, grep):
             print(f"NOT FILTERED {name}: its runner ran tests the pattern does not match. Its "
                   'command in roles.json may need "{filter}" before its files')
         for outcome in outcomes:
             counts[outcome.status] += 1
-            show(name, outcome, args.view[0] == "tester"
+            show(name, outcome, args.view[0] == "tester" or tiers[name].get("own") is True
                  or is_own(outcome, configuration["acceptance"]))
         if status and not any(outcome.status == "FAIL" for outcome in outcomes):
             print(f"FAIL {name}: its runner failed, though no test did")

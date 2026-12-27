@@ -4,7 +4,9 @@
 Claude Code runs it before every tool call, with the call as JSON on standard
 input, and names the subagent making it. roles.json beside this file says which
 agents are restricted, what each may not reach, and the commands it may run.
-Any other agent, and the main session, is not restricted.
+{code} and {acceptance} in a role's paths stand for the lists of those names
+there, which are the project's to fill in: until they are, a role that uses one
+is refused every call. Any other agent, and the main session, is not restricted.
 
 A restricted agent:
 - reads, writes and searches no hidden path, wherever a link or a .. leads, in
@@ -65,7 +67,8 @@ ALWAYS_HIDDEN = (".git", ".git/**")
 NEVER_WRITTEN = {".git", ".claude", ".sds", ".sds-kit"}
 COPY = "sds-prove-"  # how the name of a copy prove.py makes starts
 TRANSCRIPTS = "/.claude/projects/"
-SKIPPED_DIRS = {".git", "node_modules", ".next", "dist", "build", ".venv", "__pycache__"}
+SKIPPED_DIRS = {".git", "node_modules", ".next", ".gradle", ".venv", "__pycache__"}
+PLACEHOLDERS = {"{code}": "code", "{acceptance}": "acceptance"}
 
 
 class Refused(Exception):
@@ -89,9 +92,11 @@ def is_hidden(path: Path, role: dict) -> bool:
         return True
     for home in homes(path):
         relative = path.relative_to(home).as_posix().casefold()
+        if matches(relative, (*role.get("reports", []), *ALWAYS_HIDDEN)):
+            return True
         if matches(relative, role.get("visible", [])):
             continue
-        if matches(relative, (*role["hidden"], *ALWAYS_HIDDEN)):
+        if matches(relative, role["hidden"]):
             return True
     return False
 
@@ -259,10 +264,22 @@ def role_of(agent: str, roles: dict) -> dict | None:
                                         for path in role.get("writes", [])]}
 
 
-def with_reports(role: dict, configuration: dict) -> dict:
-    """The role, with each tier's report hidden: it holds what the results leave out."""
-    reports = [tier["report"] for tier in configuration.get("tiers", {}).values()]
-    return {**role, "hidden": [*role["hidden"], *reports], "sees_all": not role["hidden"]}
+def configured(role: dict, configuration: dict) -> dict:
+    """The role, with the project's own paths in place of {code} and {acceptance}, and
+    each tier's report hidden, whatever it sees: it holds what the results leave out."""
+    def filled(patterns: list[str]) -> list[str]:
+        found = []
+        for pattern in patterns:
+            name = PLACEHOLDERS.get(pattern)
+            if name and not configuration.get(name):
+                raise Refused(f"roles.json does not say yet which paths are {name}, so no role can "
+                              "be held to its side. A person fills it in, per the kit's README")
+            found += configuration[name] if name else [pattern]
+        return found
+
+    return {**role, **{key: filled(role.get(key, [])) for key in ("hidden", "visible", "writes")},
+            "reports": [tier["report"] for tier in configuration.get("tiers", {}).values()],
+            "sees_all": not role["hidden"]}
 
 
 def check(event: dict) -> None:
@@ -273,7 +290,7 @@ def check(event: dict) -> None:
     role = role_of(agent, configuration["roles"])
     if role is None:
         return
-    role = with_reports(role, configuration)
+    role = configured(role, configuration)
     tool, given = event["tool_name"], event.get("tool_input") or {}
     cwd = Path(event.get("cwd") or os.getcwd())
     if tool in FILE_TOOLS:

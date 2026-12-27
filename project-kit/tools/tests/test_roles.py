@@ -19,10 +19,25 @@ class ProjectTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve() / "repo"
         shutil.copytree(TEMPLATE, self.root / ".claude")
+        self.configure(code=["src/**", "app/**", "lib/**", "public/**"],
+                       acceptance=["tests/**", "e2e/**"])
         for name in (".git/HEAD", ".sds/software-id", "tests/a.test.ts", "tests/README.md",
                      "src/a.ts", "src/a.test.ts", "docs/review_findings/code-reviewer/README.md",
                      "docs/specs/README.md"):
             self.write(name, "x")
+
+    def configure(self, **values) -> dict:
+        """Fill in roles.json as a project does; its commands are pnpm's here."""
+        path = self.root / ".claude/roles/roles.json"
+        config = {**json.loads(path.read_text(encoding="utf-8")), **values}
+        own = {"developer": ["pnpm run typecheck", "pnpm run lint", "pnpm run build"],
+               "tester": ["pnpm run typecheck:tests", "pnpm run lint"],
+               "reviewer": ["pnpm run typecheck", "pnpm run typecheck:tests", "pnpm run lint"]}
+        for role, commands in own.items():
+            listed = config["roles"][role]["commands"]
+            listed += [command for command in commands if command not in listed]
+        path.write_text(json.dumps(config), encoding="utf-8")
+        return config
 
     def write(self, name: str, text: str) -> Path:
         path = self.root / name
@@ -56,6 +71,40 @@ class GuardTest(ProjectTest):
             for tool in ("Read", "Edit", "Write"):
                 self.assertRefused("backend-developer", tool, file_path=str(self.root / name))
         self.assertRefused("backend-developer", "Read", file_path="tests/a.test.ts")
+
+    def test_a_role_is_refused_until_the_project_names_its_paths(self):
+        for empty in ({"code": []}, {"acceptance": []}):
+            self.configure(**{"code": ["src/**"], "acceptance": ["tests/**"], **empty})
+            for agent in ("developer", "tester"):
+                status, err = self.guard(agent, "Read", file_path=str(self.root / "README.md"))
+                self.assertEqual(status, 2, err)
+                self.assertIn(next(iter(empty)), err)
+            self.assertAllowed(None, "Read", file_path=str(self.root / "src/a.ts"))
+
+    def test_the_template_names_no_stack(self):
+        text = (TEMPLATE / "roles/roles.json").read_text(encoding="utf-8")
+        config = json.loads(text)
+        self.assertEqual((config["code"], config["acceptance"], config["tiers"]), ([], [], {}))
+        for word in ("pnpm", "npm run", "src/", "e2e/"):
+            self.assertNotIn(word, text)
+
+    def test_acceptance_tests_inside_the_code_are_still_the_testers(self):
+        # As a JVM project keeps them: src/main, src/test and src/acceptanceTest.
+        self.configure(code=["src/**"], acceptance=["src/acceptanceTest/**"])
+        path = str(self.write("src/acceptanceTest/java/ATest.java", "x"))
+        for tool in ("Read", "Edit"):
+            self.assertAllowed("tester", tool, file_path=path)
+            self.assertRefused("developer", tool, file_path=path)
+        own = str(self.write("src/test/java/BTest.java", "x"))
+        self.assertAllowed("developer", "Edit", file_path=own)
+        self.assertRefused("tester", "Read", file_path=own)
+
+    def test_a_report_beside_the_acceptance_tests_is_hidden_from_the_tester_too(self):
+        self.configure(tiers={"unit": {"command": ["x"], "report": "tests/out/*.xml",
+                                       "filter": "-t"}})
+        for agent in ("developer", "tester"):
+            self.assertRefused(agent, "Read",
+                               file_path=str(self.write("tests/out/TEST-a.xml", "41")))
 
     def test_a_link_to_a_hidden_file_is_followed(self):
         (self.root / "src/link.ts").symlink_to(self.root / "tests/a.test.ts")
@@ -92,11 +141,11 @@ class GuardTest(ProjectTest):
         self.assertAllowed("developer", "Glob", pattern="src/**/*.ts")
 
     def test_a_restricted_role_runs_only_its_commands(self):
-        for command in ("pnpm run test:results", "pnpm run test:results --grep WID-1.AC1",
+        for command in ("python3 .claude/roles/test_results.py --view developer", "python3 .claude/roles/test_results.py --view developer --grep WID-1.AC1",
                         "git status", "git commit -F message.txt"):
             self.assertAllowed("developer", "Bash", command=command)
         for command in ("cat src/a.ts", "pnpm exec jest", "git show HEAD", "git log -p",
-                        "pnpm run test:results:tester", "git status; cat x", "git status && ls",
+                        "python3 .claude/roles/test_results.py --view tester", "git status; cat x", "git status && ls",
                         "git status $(cat x)", "git status `cat x`", "git status > x",
                         "git status\ncat x", "git commit -F tests/a.test.ts",
                         "git commit --file=tests/a.test.ts", "git add 'unclosed"):
@@ -184,8 +233,8 @@ class GuardTest(ProjectTest):
             self.assertAllowed("developer", "Bash", command=f"python3 {script}")
 
     def test_a_developer_builds_and_proves(self):
-        for command in ("pnpm run build", "pnpm run test:prove new",
-                        "pnpm run test:prove run /tmp/sds-prove-x --grep adds"):
+        for command in ("pnpm run build", "python3 .claude/roles/prove.py --role developer new",
+                        "python3 .claude/roles/prove.py --role developer run /tmp/sds-prove-x --grep adds"):
             self.assertAllowed("developer", "Bash", command=command)
 
     def test_a_restricted_role_starts_no_agent_and_uses_no_unknown_tool(self):
@@ -237,8 +286,8 @@ class GuardTest(ProjectTest):
         for command in ("git status --short", "git diff -M abc123", "git show HEAD:src/a.ts",
                         "git log --oneline --no-merges abc..HEAD", "git diff HEAD~1 -- src",
                         "git rev-parse HEAD", "git merge-base --is-ancestor abc HEAD",
-                        "pnpm run typecheck", "pnpm run test:results:tester --grep WID-1.AC1",
-                        "pnpm run test:prove:reviewer new"):
+                        "pnpm run typecheck", "python3 .claude/roles/test_results.py --view tester --grep WID-1.AC1",
+                        "python3 .claude/roles/prove.py --role reviewer new"):
             self.assertAllowed("code-reviewer", "Bash", command=command)
         for command in ("echo x > src/a.ts", "sed -i s/a/b/ src/a.ts", "tee src/a.ts",
                         "git diff --output=src/a.ts", "git log -p --output src/a.ts",
@@ -350,6 +399,29 @@ class ProveTest(ProjectTest):
         self.assertIn("Expected: 41", out)
         self.assertNotIn("Expected: 41", self.prove("run", str(copy))[1])
 
+    def test_the_dependencies_the_project_names_are_linked_and_no_others(self):
+        self.write(".gitignore", "deps\n.venv\nnode_modules\nbuild\n.env\n")
+        for name in ("deps/a", ".venv/b", "build/c"):
+            self.write(name, "x")
+        self.configure(dependencies=["deps", ".venv"])
+        status, out = self.prove("new")
+        copy = Path(out.strip().splitlines()[-1])
+        self.addCleanup(shutil.rmtree, copy, True)
+        self.assertEqual(status, 0, out)
+        self.assertEqual([(copy / name).exists() for name in
+                          ("deps/a", ".venv/b", "build", "node_modules")],
+                         [True, True, False, False])
+
+    def test_a_dependency_folder_git_tracks_is_copied_and_not_linked(self):
+        self.write("vendor/x.php", "x")
+        self.configure(dependencies=["vendor"])
+        status, out = self.prove("new")
+        copy = Path(out.strip().splitlines()[-1])
+        self.addCleanup(shutil.rmtree, copy, True)
+        self.assertEqual(status, 0, out)
+        self.assertFalse((copy / "vendor").is_symlink())
+        self.assertTrue((copy / "vendor/x.php").is_file())
+
     def test_a_role_cannot_take_another(self):
         for extra in (("--role", "reviewer"), ("--role=reviewer",)):
             status, out = self.prove("new", *extra)
@@ -370,7 +442,7 @@ class ResultsTest(ProjectTest):
                    + (f"pathlib.Path('r.out').write_text({report!r})\n" if report else "")
                    + "pathlib.Path('args').write_text(' '.join(sys.argv[1:]))\n"
                    + f"sys.exit({status})\n")
-        config = json.loads((TEMPLATE / "roles/roles.json").read_text(encoding="utf-8"))
+        config = json.loads((self.root / ".claude/roles/roles.json").read_text(encoding="utf-8"))
         config["tiers"] = {"unit": {"command": [sys.executable, "runner.py"], "report": "r.out",
                                     "filter": "--testNamePattern"}}
         self.write(".claude/roles/roles.json", json.dumps(config))
@@ -392,7 +464,17 @@ class ResultsTest(ProjectTest):
         for message, kind in ((self.WRONG, "wrong result"),
                               ("NotImplemented: approve", "not implemented"),
                               ("TypeError: x is undefined", "error"),
-                              ("Exceeded timeout of 5000 ms for a test.", "timeout")):
+                              ("Exceeded timeout of 5000 ms for a test.", "timeout"),
+                              ("a_test.go:12: f() got 7, want 41", "wrong result"),
+                              ("assertion `left == right` failed\n  left: 7\n right: 41",
+                               "wrong result"),
+                              ("Failed asserting that 7 is identical to 41.", "wrong result"),
+                              ('XCTAssertEqual failed: ("7") is not equal to ("41")',
+                               "wrong result"),
+                              ("not yet implemented", "not implemented"),
+                              ("System.NotImplementedException : The method or operation is not "
+                               "implemented.", "not implemented"),
+                              ("panic: context deadline exceeded", "timeout")):
             self.tier(self.jest("tests/a.test.ts", ("WID-1.AC1: a", "failed", message),
                                 ("WID-1.AC2: b", "passed", "")), 1)
             status, out = self.results("--view", "developer")
@@ -428,6 +510,15 @@ class ResultsTest(ProjectTest):
                       f'  File "{root}/src/widgets/approve.py", line 12, in approveWidget\n'
                       "    secretName()\n    ~~~~^^\nAssertionError: Expected: 41",
             "java": "Expected: 41\n\tat com.bio.Hidden.approveWidget(Hidden.java:12)\n\t... 12 more",
+            "go": f"        \tError Trace:\t{root}/src/widgets/approve.go:12\n"
+                  "        \tExpected: 41\ngoroutine 7 [running]:\nbio/widgets.approveWidget(0x1)\n"
+                  "\t/src/widgets/approve.go:12 +0x1d",
+            "rust": "thread 'a' panicked at src/widgets/approve.rs:12:9:\nExpected: 41\n"
+                    "stack backtrace:\n   3: bio::widgets::approve_widget\n"
+                    "             at ./src/widgets/approve.rs:12:9",
+            "ruby": "Expected: 41\n     # ./src/widgets/approve.rb:12:in `approve_widget'",
+            "php": f"Expected: 41\n\n{root}/src/widgets/approve.php:12\n"
+                   f"#0 {root}/src/widgets/approve.php(12): Hidden->approveWidget()",
             "csharp": "Expected: 41\n   at Bio.Hidden.approveWidget() in /src/Hidden.cs:line 12"}
         for name, message in messages.items():
             for file, view in (("tests/a.test.ts", "tester"), ("src/a.test.ts", "developer")):
@@ -582,6 +673,58 @@ class ResultsTest(ProjectTest):
         self.results("--view", "developer", "--grep", "WID-1\\.AC1")
         self.assertEqual((self.root / "args").read_text(encoding="utf-8"),
                          "--testNamePattern WID-1\\.AC1")
+
+    def test_a_filter_may_hold_the_title_itself(self):
+        self.tier(self.jest("tests/a.test.ts", ("a", "passed", "")))
+        config = self.configure()
+        config["tiers"]["unit"]["filter"] = "--tests=*{}*"
+        self.configure(tiers=config["tiers"])
+        self.results("--view", "developer", "--grep", "AC1")
+        self.assertEqual((self.root / "args").read_text(encoding="utf-8"), "--tests=*AC1*")
+
+    def test_a_criterion_is_filtered_as_the_tests_names_write_it(self):
+        for ids, name in (("WID_30_AC6", "TestWID_30_AC6_a"), ("wid_30_ac6", "wid_30_ac6_a")):
+            self.tier(JUNIT.format(f'<testcase classname="x" name="{name}"/>'))
+            config = self.configure()
+            config["tiers"]["unit"]["ids"] = ids
+            self.configure(tiers=config["tiers"])
+            for given in ("WID-30.AC6", "WID-30\\.AC6"):
+                out = self.results("--view", "developer", "--grep", given)[1]
+                self.assertNotIn("NOT FILTERED", out)
+                self.assertEqual((self.root / "args").read_text(encoding="utf-8"),
+                                 f"--testNamePattern {ids}")
+
+    def test_a_runner_that_writes_a_report_for_each_class(self):
+        old = self.write("out/TEST-old.xml", JUNIT.format('<testcase name="old"/>'))
+        kept = self.write("out/notes.txt", "x")
+        self.write("runner.py", "import pathlib\nfor n in 'ab':\n    pathlib.Path(f'out/TEST-{n}.xml')"
+                                ".write_text(f'<testsuite><testcase name=\"{n}\"/></testsuite>')\n")
+        self.configure(tiers={"unit": {"command": [sys.executable, "runner.py"],
+                                       "report": "out/TEST-*.xml", "filter": "-t"}})
+        status, out = self.results("--view", "developer")
+        self.assertEqual(status, 0, out)
+        self.assertIn("2 passed", out)
+        self.assertNotIn("old", out)
+        self.assertEqual((old.exists(), kept.exists(), list((self.root / "out").glob("*.xml"))),
+                         (False, True, []))
+
+    def test_a_tier_of_the_developers_own_shows_its_messages_without_a_file(self):
+        # A Java or a Go report names a class or a package, and no file.
+        case = ('<testcase classname="com.x.ATest" name="adds">'
+                '<failure message="Expected: 41"/></testcase>')
+        self.tier(JUNIT.format(case), 1)
+        self.assertNotIn("41", self.results("--view", "developer")[1])
+        config = self.configure()
+        config["tiers"]["unit"]["own"] = True
+        self.configure(tiers=config["tiers"])
+        self.assertIn("Expected: 41", self.results("--view", "developer")[1])
+
+    def test_a_developer_is_shown_nothing_until_the_acceptance_paths_are_named(self):
+        self.tier(self.jest("tests/a.test.ts", ("a", "failed", self.WRONG)), 1)
+        self.configure(acceptance=[])
+        status, out = self.results("--view", "developer")
+        self.assertEqual(status, 2, out)
+        self.assertNotIn("41", out)
 
     def test_a_view_cannot_be_given_twice(self):
         self.tier(self.jest("tests/a.test.ts", ("a", "failed", self.WRONG)), 1)

@@ -251,7 +251,7 @@ per **A test that cannot fail proves nothing** in `sds-testing/SKILL.md`:
 2. **Break the rule in a throwaway copy**, for each acceptance test that
    is new or whose proof is stale, per **Which tests to prove** in
    `references/diff-reviews.md`: the test, its criterion or the code behind its
-   rule changed since. The project kit's `test:prove:reviewer` makes the copy,
+   rule changed since. The project kit's `/.claude/roles/prove.py` makes the copy,
    runs the tests in it and removes it; edit its files by their paths there. An unchanged test with a standing proof is not reviewed
    again. Do the same for every other new or changed test of a security,
    data-integrity or money rule. For the rest, check the rule and the failure
