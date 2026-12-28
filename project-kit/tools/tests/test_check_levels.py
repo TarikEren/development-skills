@@ -153,6 +153,51 @@ class LevelTest(RepositoryTest):
         self.assertIn("note:", out)
         self.assertIn("highest", out)
 
+    def limit(self, spec: str, new: str = "8888", *trailers: str) -> None:
+        self.git("reset", "-q", "--hard", self.base)
+        self.commit("docs: y\n", {"docs/specs/limits.md": spec, "src/limits.py": "most = 9999\n"})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.change("fix: x", {"src/limits.py": f"most = {new}\n"}, SMALL,
+                    *(trailers or ("Test-Exempt: config",)))
+
+    def test_a_value_the_specification_states_is_not_small_as_configuration(self):
+        for stated in ("At most 9999 are kept.", "At most 9,999 are kept.", "From 1-9999."):
+            with self.subTest(stated):
+                self.limit(f"# Limits\n\n{stated}\n")
+                self.assertRefused("9999", "docs/specs/limits.md:3", "states")
+
+    def test_a_value_put_back_to_what_the_specification_states_is_small(self):
+        self.limit("At most 8888, once 9999.\n")
+        self.assertPasses()
+
+    def test_a_value_no_rule_states_is_small(self):
+        for spec in ("At most 10 are kept.\n", "See DEC-9999 and x9999.\n", "It is 19999.\n"):
+            with self.subTest(spec):
+                self.limit(spec)
+                self.assertNotIn("states", self.assertPasses())
+
+    def test_a_stated_value_a_tested_fix_or_a_moved_line_changes_is_only_noted(self):
+        self.limit("At most 9999 are kept.\n", "8888", "Test-Exempt: docs")
+        self.assertIn("docs/specs/limits.md:1", self.assertPasses())
+        self.limit("At most 9999 are kept.\n", "9999  # as before")
+        self.assertNotIn("states", self.assertPasses())
+
+    def test_a_short_value_is_only_noted(self):
+        self.commit("docs: y\n", {"docs/specs/a.md": "At most 3 are kept.\n"})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.change("fix: x", {"src/app.py": LINES.replace("x3 = 3\n", "x3 = 7\n")}, SMALL,
+                    "Test-Exempt: config")
+        self.assertIn("docs/specs/a.md:1", self.assertPasses())
+
+    def test_a_small_change_is_told_when_the_project_lists_no_high_risk_path(self):
+        self.change("fix: x", {"src/app.py": self.edited(1)}, SMALL)
+        self.assertIn(".sds/high-risk-paths", self.assertPasses())
+        self.git("reset", "-q", "--hard", self.base)
+        self.commit("chore: y\n", {".sds/high-risk-paths": "# none\n"})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.change("fix: x", {"src/app.py": self.edited(1)}, SMALL)
+        self.assertNotIn(".sds/high-risk-paths", self.assertPasses())
+
     def test_a_level_outside_the_final_paragraph_is_no_claim(self):
         self.commit("fix: x\n\nRisk-Level: small\n\nChange-Id: app-20261008T100000Z-bbbb\n",
                     {"src/app.py": self.edited(60)})

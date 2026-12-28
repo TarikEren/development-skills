@@ -103,7 +103,9 @@ of its tasks has a level, `normal` or `high`, in the stage plan.
 - who may do what: sign-in, sessions, permissions, credentials, secrets,
   cryptography, a test seam;
 - data already stored: a migration that drops, narrows, rewrites or locks it, a
-  backfill, a deletion, a file format that existing files must survive;
+  backfill, a deletion, a file format that existing files must survive, or a rule
+  made stricter that data stored under the old one may break, such as a lower
+  limit or a form no longer accepted, even where it is one number;
 - money, personal data, or a record that a law or an audit relies on;
 - a contract others depend on, in a way that breaks them, per **Breaking changes**
   in `sds-commit/references/release-notes.md`;
@@ -115,7 +117,7 @@ of its tasks has a level, `normal` or `high`, in the stage plan.
 
 - No decision, build item, acceptance criterion or contract changes. The
   specification already says what the code will do after the change, or no
-  behaviour changes, or only a value or a text that no rule states.
+  behaviour changes, or only a value or a text that no rule states and no stored data is held to.
 - No acceptance test changes, and no dependency is added.
 - A bug's cause is known, and a test reproduces it.
 - It has at most **50 changed lines**, added and removed together, outside
@@ -125,7 +127,7 @@ of its tasks has a level, `normal` or `high`, in the stage plan.
 | Step | `small` | `normal` | `high` |
 |------|---------|----------|--------|
 | Specification | Unchanged | Per `sds-planning/SKILL.md` | As normal |
-| Plan | None | The stage plan | Also its **Risk** part, which the user agrees to before any code |
+| Plan | None | The stage plan | Also its **Risk** part, which the user agrees to before any code, and again once the way back was tried |
 | Who writes | One author, the test and the code | A tester and a developer, each blind to the other | As normal |
 | Tests | The author's own, per **A small change** in `sds-testing/SKILL.md` | Acceptance tests and the developer's own | As normal |
 | Review | One reading by someone who did not write it, with no record | The full review, recorded | Also **A high-risk change** in `sds-reviewing/SKILL.md` |
@@ -143,16 +145,18 @@ of its tasks has a level, `normal` or `high`, in the stage plan.
   small, which is why the limit counts all its commits.
 - **Each commit names its level** in a `Risk-Level:` trailer, per
   `sds-commit/SKILL.md`. The project kit's level check fails a change marked small
-  that is a feature or breaking, exceeds the limit, or touches the specification
-  or a high-risk path. The other points are the review's to check.
+  that is a feature or breaking, exceeds the limit, touches the specification or a
+  high-risk path, or changes as configuration a number the specification states. The other points are the review's to check.
 
 `.sds/high-risk-paths`, at the repository's root, lists the project's high-risk
 paths, one glob a line, `#` for a comment. They add to those the check knows:
 migrations, folders named `auth`, the CI definition, `.sds/`, `.claude/` and
 `.githooks/`. A change to one is never small, and the check points it out to the
-review when it does not say it is high-risk. The file is optional. Propose a line
-to the user when you meet code that belongs in it, such as the module that takes
-payments.
+review when it does not say it is high-risk. No check can tell which code reads and
+writes stored data, because it has no usual place. So propose its path to the user in
+the change that first stores something, and a line whenever you meet other code
+that belongs there, such as the module that takes payments. Without the file, the
+check says so on every small change.
 
 ## The stack
 
