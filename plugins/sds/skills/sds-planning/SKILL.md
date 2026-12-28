@@ -285,12 +285,30 @@ writes it, because each must not shape what the other is held to.
 | The contract | Everything outside code or a person reaches the product by, per **The contract by kind**, with the test seams. The acceptance tests reach the code only through it |
 | The skeleton | Under tests first, the task that builds the contract's surface before any behaviour: each part of it at its final name and shape, answering that it is not implemented, per **The contract by kind**, and the test seams. It guesses no name or type, so the tests compile and fail for the missing behaviour. None under implementation first |
 | The tasks | In order. Each names the criteria it closes, its *Done when*, the test tier for each criterion, per `sds-testing/SKILL.md`, and its level, `normal` or `high`, per **The risk level** in `sds-project/SKILL.md` |
-| The risk | For each `high` task: the worst realistic damage and whom it reaches, how it would be noticed, and how it is undone, tried where that is possible, or that it cannot be. The user agrees to this part before any code is written, and the plan names who agreed |
+| The risk | For each `high` task: the worst realistic damage and whom it reaches, how it would be noticed, and how it is undone, or that it cannot be. The way back is written as steps, with the task that tries them. The user agrees to this part before any code is written, and the plan names who agreed. Once the steps were tried, it also holds what happened, per **The way back** below |
 | Fixtures and helpers | The data each tier needs, and the helpers to reuse or add |
 
 The acceptance criteria are the cases, so the plan cites them and never
 restates them: a restated criterion drifts from its source, and then the
 tests follow whichever copy their author read.
+
+### The way back
+
+Before the code exists, a way back is a guess: nobody can yet undo a change that is
+not made. So it is agreed twice:
+
+1. **Before any code**, the user agrees to the damage, the signs of it and the steps
+   back as written.
+2. **Once the change is built, and before it reaches main**, the reviewer tries the
+   steps as written, on disposable data the new code has written, until the
+   previous release runs on what they leave. The project kit's
+   `/.claude/roles/prove.py` copies that release with `new --at <tag>` and runs it
+   with `start`. Before a first release there is none, and the plan says so.
+
+The plan then holds the steps that worked and what they printed. **The user agrees
+again**, to what was seen: when they approve the merge if the steps worked as
+written, and before anything else is built on the change if a step had to be
+corrected or data was lost, because that is not the risk they agreed to.
 
 ### The contract by kind
 
@@ -349,14 +367,16 @@ it has no plan and belongs to no stage, and reaches main on its own.
 6. **Exit.** The stage ends when all of these hold:
    - the stage's exit criterion passes;
    - each acceptance criterion of its items has a test that passes, per the
-     checker's `--results`;
+     checker's `--results`. The project kit's `/.claude/roles/test_results.py`
+     writes what that takes with `--keep`;
    - each of those tests has a proof that still holds, and no Critical or Major
      finding is open. The record check below exits 0 for every reviewer's
      record. A criterion with two tests needs both proven, so the check takes
      the acceptance tests' folders;
    - each Minor finding still open has been listed to the user;
    - where a task was `high`, the user has read what the reviewer found when it
-     tried to cause the damage, and approved the merge;
+     tried to cause the damage, and what the way back did when it was tried, and
+     approved the merge;
    - the coverage floor, the typecheck, the linter and the production build
      pass, those the stack has per **The stack** in `sds-project/SKILL.md`. Whoever runs the loop runs them here, whatever a role reported: the
      reviewer does not build, and a developer's build came before the last fix.
@@ -414,7 +434,9 @@ The third form is a stage's exit check. It also reads the reports the runners
 wrote for those tests, Jest's or Vitest's JSON or JUnit XML, and each due
 criterion needs a test citing it that passed, and none that failed. In a
 language it cannot read, the test's name in the report cites the criterion. Give it
-reports of the run just made: it cannot tell an old one. A pass is not proof
+reports of the run just made: it cannot tell an old one. With the project kit,
+whose script deletes each runner's report because it holds expected values, run
+every tier with `--keep` and give the files of `/.sds-results/`. A pass is not proof
 that the test checks its criterion: that is the review's, per **A test that
 cannot fail proves nothing** in `sds-testing/SKILL.md`.
 

@@ -137,8 +137,10 @@ reading, makes the change `normal`: what looked harmless was not.
   run the migration on rows that break it, send it twice. Report what you tried
   and what stopped it. Damage you could cause is a finding. What you could not try
   is under *Not verified*.
-- **Check the undo.** The plan's way back was tried, and its output is there, or
-  the plan says there is none and the user agreed to that.
+- **Try the way back**, per **The way back** in `sds-planning/SKILL.md`, exactly as
+  the plan writes it, with the previous release from `prove.py new --at <tag>`. A
+  step that fails, or that loses data the plan does not name, is a finding. Where
+  the plan says there is no way back, check that the user agreed to that.
 
 ## 3. The rules to review against
 

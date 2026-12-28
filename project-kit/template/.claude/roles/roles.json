@@ -3,6 +3,7 @@
   "acceptance": [],
   "dependencies": ["node_modules", ".venv", "vendor"],
   "tiers": {},
+  "programs": {},
   "roles": {
     "developer": {
       "agents": ["developer", "*-developer"],

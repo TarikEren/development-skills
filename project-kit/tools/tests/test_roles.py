@@ -398,6 +398,11 @@ class ProveTest(ProjectTest):
         self.assertEqual(status, 1, out)
         self.assertIn("Expected: 41", out)
         self.assertNotIn("Expected: 41", self.prove("run", str(copy))[1])
+        (copy / "src/a.ts").write_text("x", encoding="utf-8")
+        for given, shown in (((), True), (("--failures",), False)):
+            status, out = self.prove("run", str(copy), *given, role="reviewer")
+            self.assertEqual(status, 0, out)
+            self.assertEqual("PASS unit" in out, shown)
 
     def test_the_dependencies_the_project_names_are_linked_and_no_others(self):
         self.write(".gitignore", "deps\n.venv\nnode_modules\nbuild\n.env\n")
@@ -411,6 +416,80 @@ class ProveTest(ProjectTest):
         self.assertEqual([(copy / name).exists() for name in
                           ("deps/a", ".venv/b", "build", "node_modules")],
                          [True, True, False, False])
+
+    def new(self, *args: str, role: str = "developer") -> Path:
+        status, out = self.prove("new", *args, role=role)
+        self.assertEqual(status, 0, out)
+        copy = Path(out.strip().splitlines()[-1])
+        self.addCleanup(shutil.rmtree, copy, True)
+        return copy
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def test_the_kits_checkout_is_linked_whatever_the_project_lists(self):
+        self.write(".gitignore", ".sds-kit/\n")
+        self.write(".sds-kit/project-kit/x.py", "x")
+        self.configure(dependencies=[])
+        copy = self.new()
+        self.assertTrue((copy / ".sds-kit").is_symlink())
+        self.assertTrue((copy / ".sds-kit/project-kit/x.py").is_file())
+        self.assertEqual(self.prove("remove", str(copy))[0], 0)
+        self.assertTrue((self.root / ".sds-kit/project-kit/x.py").is_file())
+
+    def test_a_copy_of_an_older_version(self):
+        self.write("src/old.ts", "gone later")
+        self.write("src/a.ts", "as released")
+        self.write("apps/x/.sds/software-id", "x")
+        self.write("apps/x/tests/b.test.ts", "Expected: 41")
+        (self.root / "src/link.ts").symlink_to("../tests/a.test.ts")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "feat: x")
+        self.git("tag", "v0.1.0")
+        shutil.rmtree(self.root / "apps")
+        (self.root / "src/old.ts").unlink()
+        self.write("src/a.ts", "x")
+        self.write("src/new.ts", "x")
+        config = self.configure()
+        config["roles"]["developer"]["hidden"].append("docs/**")
+        self.configure(roles=config["roles"])
+        copy = self.new("--at", "v0.1.0")
+        self.assertEqual((copy / "src/a.ts").read_text(encoding="utf-8"), "as released")
+        self.assertTrue((copy / "src/old.ts").is_file())
+        self.assertFalse((copy / "src/new.ts").exists())
+        self.assertTrue((copy / "node_modules/x/index.js").is_file())
+        # What the role may not see is today's to say, and not the old version's.
+        for hidden in ("tests/a.test.ts", "apps/x/tests/b.test.ts", "docs/specs/README.md",
+                       "src/link.ts", ".git"):
+            self.assertFalse((copy / hidden).exists(), hidden)
+        self.assertEqual((copy / ".claude/roles/roles.json").read_bytes(),
+                         (self.root / ".claude/roles/roles.json").read_bytes())
+        self.assertEqual(self.prove("run", str(copy))[0], 1)
+        self.assertEqual((self.root / "src/a.ts").read_text(encoding="utf-8"), "x")
+        self.assertTrue((self.new("--at", "v0.1.0", role="reviewer") / "tests/a.test.ts").is_file())
+
+    def test_a_version_that_does_not_exist_makes_no_copy(self):
+        for given in ("v9.9.9", "--output=x"):
+            before = set(Path(tempfile.gettempdir()).glob("sds-prove-*"))
+            status, out = self.prove("new", f"--at={given}")
+            self.assertEqual(status, 2, out)
+            self.assertIn("NOT RUN", out)
+            self.assertEqual(set(Path(tempfile.gettempdir()).glob("sds-prove-*")), before)
+
+    def test_the_program_is_started_in_the_copy(self):
+        self.write("src/app.py", "import pathlib, sys\nprint(pathlib.Path('src/a.ts').read_text(),"
+                                 " sys.argv[1:])\nsys.exit(3)\n")
+        self.configure(programs={"app": [sys.executable, "src/app.py"]})
+        copy = self.new()
+        (copy / "src/a.ts").write_text("broken", encoding="utf-8")
+        status, out = self.prove("start", str(copy), "app", "--port", "80", "--grep", "--role", "x")
+        self.assertEqual(status, 3, out)
+        self.assertIn("broken ['--port', '80', '--grep', '--role', 'x']", out)
+        for given in ((str(copy), "other"), (str(copy),), (str(self.root), "app")):
+            status, out = self.prove("start", *given)
+            self.assertEqual(status, 2, out)
+            self.assertIn("NOT RUN", out)
 
     def test_a_dependency_folder_git_tracks_is_copied_and_not_linked(self):
         self.write("vendor/x.php", "x")
