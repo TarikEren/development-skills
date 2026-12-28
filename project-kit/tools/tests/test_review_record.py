@@ -147,7 +147,9 @@ class RecordTest(unittest.TestCase):
         rows = "".join(f"| {name} | the rule of {name} | *Default* |\n" for name in names)
         table = "\n| ID | Decision | Status |\n|---|---|---|\n" + rows
         for cited in ("DEC-902 to DEC-904", "DEC-902 to 904", "DEC-902\u2013DEC-904",
-                      "DEC-902 through\nDEC-904"):
+                      "DEC-902 through\nDEC-904", "`DEC-902` to `DEC-904`",
+                      "**DEC-902** until **DEC-904**", "DEC-902..DEC-904", "DEC-904 to DEC-902",
+                      "[DEC-902](a.md) to [DEC-904](a.md)", "DEC-902 up to and including DEC-904"):
             path.write_text(f"{text[:at]} Per {cited}.{text[at:]}{table}", encoding="utf-8")
             self.prove("FND-01.AC1")
             for name in names:
@@ -156,6 +158,11 @@ class RecordTest(unittest.TestCase):
                                + table.replace(f"rule of {name}", "opposite"))
                     inside = name in names[1:4]
                     self.assertEqual(self.check()[0], 1 if inside else 0)
+
+    def test_a_number_after_a_dash_is_no_range(self):
+        cited = [match.groups() for match in self.module.DECISIONS.finditer(
+            "DEC-004 - 120 at most, DEC-005, DEC-009 and DEC-011")]
+        self.assertEqual(cited, [("004", None), ("005", None), ("009", None), ("011", None)])
 
     def test_a_row_without_fingerprints_does_not_stand(self):
         self.write("record/proofs.md", "| Test | Rule at | Broken by | Proven at |\n|---|---|---|---|"
