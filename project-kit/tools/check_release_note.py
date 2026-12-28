@@ -11,7 +11,8 @@ the count is one short. On a tag push HEAD is that same commit. It checks:
   - release-notes/{VERSION}.md exists, titled and dated
   - one entry per non-merge commit in {previous}..{head}, matched by Change-Id,
     each with the commit's own type, scope and breaking marker; a first
-    release, with no earlier tag, covers every commit up to {head}
+    release, with no earlier tag, covers every commit up to {head}, but for a
+    root commit the git provider made, which has no type and no Change-Id
   - breaking entries first, then the type order, and every breaking entry
     carrying its BREAKING CHANGE: text
   - no <software-id> placeholder
@@ -152,11 +153,14 @@ def main(argv: list[str] | None = None) -> int:
 
     previous = args.previous or previous_tag(root, args.head, version, prefix)
     span = f"{previous}..{args.head}" if previous else args.head
-    log = git(root, "log", "--no-merges", "--reverse", "--format=%H%x00%B%x1e", span)
+    log = git(root, "log", "--no-merges", "--reverse", "--format=%H%x00%P%x00%B%x1e", span)
     commits = []
     for record in filter(str.strip, log.split("\x1e")):
-        sha, _, body = record.strip("\n").partition("\x00")
+        sha, parents, body = record.strip("\n").split("\x00", 2)
         subject = SUBJECT.match(body.splitlines()[0]) if body else None
+        if not parents and not subject and "Change-Id:" not in body:
+            print(f"note: {sha[:10]}, the root commit, is left out: the git provider made it")
+            continue
         breaking = bool(subject and subject["breaking"])
         affects: tuple[str, ...] = ()
         if unit:

@@ -68,6 +68,33 @@ class FirstReleaseTest(RepositoryTest):
         status, out = self.check("0.1.0")
         self.assertEqual(status, 0, out)
 
+    def root_commit(self, message: str) -> None:
+        """Replace the history with one root commit, as a git provider makes it."""
+        self.git("checkout", "-q", "--orphan", "made")
+        self.git("commit", "-q", "-m", message)
+
+    def test_a_root_commit_the_git_provider_made_is_left_out(self):
+        self.root_commit("Initial commit")
+        self.commit("chore: set up", INITIAL, {"a": "x"})
+        self.release("0.1.0", (INITIAL, "chore"))
+        status, out = self.check("0.1.0")
+        self.assertEqual(status, 0, out)
+        self.assertIn("left out", out)
+
+    def test_only_the_root_commit_is_left_out(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "Second commit")
+        self.release("0.1.0", (INITIAL, "chore"))
+        status, out = self.check("0.1.0")
+        self.assertEqual(status, 1, out)
+        self.assertIn("no single Change-Id", out)
+
+    def test_a_root_commit_someone_wrote_needs_its_identifier(self):
+        self.root_commit("chore: initial commit")
+        self.release("0.1.0")
+        status, out = self.check("0.1.0")
+        self.assertEqual(status, 1, out)
+        self.assertIn("no single Change-Id", out)
+
     def test_first_release_at_any_other_version_is_a_problem(self):
         self.release("0.2.0", (INITIAL, "chore"))
         status, out = self.check("0.2.0")
