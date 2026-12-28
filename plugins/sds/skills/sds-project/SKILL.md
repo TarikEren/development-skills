@@ -146,7 +146,7 @@ of its tasks has a level, `normal` or `high`, in the stage plan.
 - **Each commit names its level** in a `Risk-Level:` trailer, per
   `sds-commit/SKILL.md`. The project kit's level check fails a change marked small
   that is a feature or breaking, exceeds the limit, touches the specification or a
-  high-risk path, or changes as configuration a number the specification states. The other points are the review's to check.
+  high-risk path, or changes as configuration a number of three or more digits that the specification states. The other points are the review's to check.
 
 `.sds/high-risk-paths`, at the repository's root, lists the project's high-risk
 paths, one glob a line, `#` for a comment. They add to those the check knows:

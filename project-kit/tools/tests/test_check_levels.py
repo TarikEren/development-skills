@@ -1,5 +1,6 @@
 """check_levels.py: a change marked small is small, and a high-risk path is seen."""
 import contextlib
+import importlib
 import io
 
 from check_levels import SMALL_LINES, main
@@ -16,6 +17,7 @@ class LevelTest(RepositoryTest):
                                 {"src/app.py": LINES, "src/other.py": LINES,
                                  "docs/specs/widgets.md": "| DEC-001 | One a day |\n",
                                  "db/migrations/001.sql": "create table a (b int);\n"})
+        self.first = self.base
 
     def change(self, subject: str, files: dict[str, str], *trailers: str) -> None:
         self.commit("\n".join([subject, "", "Change-Id: app-20261008T100000Z-bbbb", *trailers]),
@@ -161,14 +163,57 @@ class LevelTest(RepositoryTest):
                     *(trailers or ("Test-Exempt: config",)))
 
     def test_a_value_the_specification_states_is_not_small_as_configuration(self):
-        for stated in ("At most 9999 are kept.", "At most 9,999 are kept.", "From 1-9999."):
+        for stated in ("At most 9999 are kept.", "At most 9,999 are kept.", "From 1-9999.",
+                       "At most 9999 are kept. It answers 8888.", "At most 9999MB."):
             with self.subTest(stated):
                 self.limit(f"# Limits\n\n{stated}\n")
                 self.assertRefused("9999", "docs/specs/limits.md:3", "states")
 
     def test_a_value_put_back_to_what_the_specification_states_is_small(self):
-        self.limit("At most 8888, once 9999.\n")
-        self.assertPasses()
+        self.limit("At most 8888.\n")
+        self.assertNotIn("states", self.assertPasses())
+
+    def test_a_changed_value_is_seen_however_it_is_written(self):
+        for before, after, spec in (("most = 120\n", "most = 200  # was 120\n", "120 are kept"),
+                                    ("a = 120\nb = 120\n", "a = 120\nb = 200\n", "120 are kept"),
+                                    ('most = "500MB"\n', 'most = "900MB"\n', "500 MB are kept"),
+                                    ("most = 12.75\n", "most = 14.25\n", "costs 12.75 each")):
+            for name in ("src/m.py", "conf/m.conf"):
+                with self.subTest(before, name=name):
+                    self.git("reset", "-q", "--hard", self.first)
+                    self.commit("docs: y\n", {name: before, "docs/specs/m.md": spec + "\n"})
+                    self.base = self.git("rev-parse", "HEAD").strip()
+                    self.change("fix: x", {name: after}, SMALL, "Test-Exempt: config")
+                    self.assertRefused("states", "docs/specs/m.md:1")
+
+    def test_a_changed_value_is_seen_in_an_option_and_a_moved_file(self):
+        self.commit("docs: y\n", {"a.conf": "--most=120\n" + LINES, "docs/specs/m.md": "120\n"})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.git("mv", "a.conf", "b.conf")
+        self.change("fix: x", {"b.conf": "--most=200\n" + LINES}, SMALL, "Test-Exempt: config")
+        self.assertRefused("120", "states")
+
+    def test_a_date_and_a_percentage_are_no_value_the_specification_states(self):
+        self.commit("docs: y\n", {"src/m.py": "year = 2026\nwidth = 100\n",
+                                  "docs/specs/m.md": "On 2026-12-28, 100% and 100 % of lines.\n"})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.change("fix: x", {"src/m.py": "year = 2027\nwidth = 140\n"}, SMALL,
+                    "Test-Exempt: config")
+        self.assertNotIn("states", self.assertPasses())
+
+    def test_a_range_is_never_an_option_of_git(self):
+        for name in ("check_levels", "check_tests", "check_project", "commit_msg"):
+            for option in (["--range"], ["--range", "HEAD", "--main"]):
+                if name != "check_tests" and len(option) > 1:
+                    continue
+                with self.subTest(name, option=option):
+                    with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(
+                            SystemExit) as stopped:
+                        importlib.import_module(name).main(
+                            [*option[:-1], f"{option[-1]}=--output=src/app.py",
+                             *([] if name == "commit_msg" else ["--root", str(self.root)])])
+                    self.assertEqual(stopped.exception.code, 2)
+        self.assertEqual((self.root / "src/app.py").read_text(encoding="utf-8"), LINES)
 
     def test_a_value_no_rule_states_is_small(self):
         for spec in ("At most 10 are kept.\n", "See DEC-9999 and x9999.\n", "It is 19999.\n"):

@@ -39,7 +39,7 @@ import sys
 from pathlib import Path
 
 from change_id import CHANGE_ID, Attribution, attribution, mint, repo_root, time_zone
-from units import commit_attribution
+from units import commit_attribution, not_an_option
 
 # The type table in sds-commit/SKILL.md, in its order.
 TYPES = ("feat", "fix", "refactor", "perf", "style", "test", "docs", "build",
@@ -258,7 +258,8 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--hook", type=Path, metavar="FILE",
                       help="the message file git passes to a commit-msg hook")
-    mode.add_argument("--range", metavar="A..B", help="a revision range to check")
+    mode.add_argument("--range", type=not_an_option, metavar="A..B",
+                      help="a revision range to check")
     parser.add_argument("--root", type=Path,
                         help="repository root (default: the enclosing git repository)")
     args = parser.parse_args(argv)
