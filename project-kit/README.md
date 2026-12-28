@@ -71,8 +71,8 @@ changes neither, and keeps a record the other two never read.
 | File | Does |
 |------|------|
 | `role_guard.py` | A `PreToolUse` hook, registered in `.claude/settings.json`. It refuses a restricted agent every hidden file, any search that would cover one, any write outside its own paths, every command but its own, and starting another agent |
-| `test_results.py` | The results-only interface: it runs the project's test tiers and prints what the role may see of them. No message it shows holds a stack frame, a code frame or a file path |
-| `prove.py` | Gives a developer or a reviewer a throwaway copy to break a rule in, without the files their role does not see, and runs the tests there |
+| `test_results.py` | The results-only interface: it runs the project's test tiers and prints what the role may see of them. No message it shows holds a stack frame, a code frame or a file path. `--failures` leaves out what passed, and `--keep` writes each tier's titles and statuses to `.sds-results/`, for `check_specs.py --results` |
+| `prove.py` | Gives a developer or a reviewer a throwaway copy to break a rule in, without the files their role does not see, and runs the tests or the program there. `new --at v1.2.0` copies an earlier version for a reviewer, to try the way back to it |
 | `roles.json` | The project's to fill in: its code and acceptance paths, its dependencies and its test tiers, and each role's agent names, paths, commands and sds scripts |
 
 To set it up, in `roles.json`:
@@ -95,6 +95,11 @@ To set it up, in `roles.json`:
    `npm run lint`. A command ending in ` *` takes arguments, so give it only to a
    script that checks its own. The commands listed already start the two scripts
    above; where the machines have `python` and no `python3`, change them.
+   List what starts the product in `programs`, as
+   `{"app": ["go", "run", "./cmd/app"]}`: `prove.py start COPY app` then runs it in a
+   throwaway copy, which is how a developer and a reviewer try it. List there too
+   what a reviewer needs to try a way back, such as the command that undoes a
+   migration or restores a backup, because no role runs a command that is not named.
 4. **Name the dependencies** a throwaway copy links, in `dependencies`, where the
    three listed are not the project's. Never build output. A Python package
    installed as editable is imported from the working tree, so a rule broken in
@@ -108,19 +113,20 @@ To set it up, in `roles.json`:
 |----------|-------|
 | `command` | What runs it, as a list of words. The filter goes last, or where `"{filter}"` stands |
 | `report` | The Jest or Vitest JSON or JUnit XML file it writes, or a pattern such as `build/test-results/test/*.xml` where it writes one a class. A report holds the expected values the results leave out, so it is deleted once read and hidden from every role. Hide any other output a runner keeps, such as traces |
-| `filter` | The option that takes a title. With `{}` in it, the title goes there |
+| `filter` | The option that takes a title. With `{}` in it, the title goes there. `-k` is read as pytest's expression, with `and`, `or` and `not` |
 | `ids` | Where a test is a function, how its name writes `WID-30.AC6`: `WID_30_AC6` or `wid_30_ac6`. The filter is then written the same way |
-| `own` | `true` when the tier holds only the developer's own tests. A report that names no file, as Java's, Go's and Rust's do, otherwise shows a developer only the kind of failure |
+| `own` | `true` when the tier holds only the developer's own tests. A report that names no file, as Java's, Go's and Rust's do, otherwise shows a developer only the kind of failure. When such a tier does not start, a developer also sees the end of what its runner printed, so its command builds no acceptance test |
 
 For example, to be run once and compared with what the runner's own version
-documents:
+documents. Give a runner that keeps earlier results the option that ignores them, as
+`-count=1` and `--rerun` do here: it otherwise prints an old pass for a rule broken since.
 
 | Runner | `command` | `report` | `filter` |
 |--------|-----------|----------|----------|
 | Jest | `["npx", "jest", "--json", "--outputFile=.test-results/unit.json"]` | `.test-results/unit.json` | `--testNamePattern` |
 | Node's own | `["node", "--test", "--test-reporter=junit", "--test-reporter-destination=.test-results/unit.xml", "{filter}", "src/**/*.test.js"]` | `.test-results/unit.xml` | `--test-name-pattern` |
 | pytest | `["python3", "-m", "pytest", "--junitxml=.test-results/unit.xml", "tests/unit"]` | `.test-results/unit.xml` | `-k` |
-| Go, with gotestsum | `["gotestsum", "--junitfile", ".test-results/unit.xml", "--", "{filter}", "./..."]` | `.test-results/unit.xml` | `-run` |
+| Go, with gotestsum | `["gotestsum", "--junitfile", ".test-results/unit.xml", "--", "-count=1", "{filter}", "./..."]` | `.test-results/unit.xml` | `-run` |
 | Rust, with cargo-nextest and a `ci` profile that writes JUnit | `["cargo", "nextest", "run", "--profile", "ci"]` | `target/nextest/ci/junit.xml` | `{}` |
 | Gradle | `["./gradlew", "test", "--rerun"]` | `build/test-results/test/*.xml` | `--tests=*{}*` |
 | Maven | `["mvn", "test"]` | `target/surefire-reports/TEST-*.xml` | `-Dtest=*#*{}*` |
@@ -176,7 +182,7 @@ If this repository is private:
 | `tools/commit_msg.py --hook FILE` | Checks one message as a commit-msg hook, minting a missing `Change-Id` | The standard library |
 | `tools/commit_msg.py --range A..B` | Checks every non-merge commit in a range | The standard library |
 | `tools/check_tests.py --range A..B [--main REF]` | Checks that every `feat` and `fix` commit in a range adds something to a test that can prove a behaviour, or names its exemption in a `Test-Exempt:` trailer, per `sds-testing`. A deleted or moved test, a comment, and, in a language the scan reads, a skipped or assertion-free test do not count. An exemption fails when the commit changes more than it covers. `--main` names the main branch, so that a unit's acceptance tests are found on its branch before the range. Test paths come from `.sds/test-paths` at the checkout, or a built-in list | The standard library |
-| `tools/check_levels.py --range A..B` | Checks that the commits marked `Risk-Level: small` are a small change, per **The risk level** in `sds-project`: no feature or breaking change, no specification or high-risk path touched, and at most 50 product lines changed over the whole range. It notes a high-risk path in a commit not marked `high`, and a range that mixes small with other commits. `--specs` names another place for the specification | The standard library |
+| `tools/check_levels.py --range A..B` | Checks that the commits marked `Risk-Level: small` are a small change, per **The risk level** in `sds-project`: no feature or breaking change, no specification or high-risk path touched, at most 50 product lines changed over the whole range, and, as `Test-Exempt: config`, no number of three or more digits that the specification states. It notes a high-risk path in a commit not marked `high`, and a range that mixes small with other commits. `--specs` names another place for the specification | The standard library |
 | `tools/check_project.py --range A..B` | Scans the test files a range changes for skipped, focused and assertion-free tests, and checks each service's specification and what the tests cite, up to the stage before the stage plan's. A service with no specification yet is reported as not checked. `--specs` names another place for it | The standard library |
 | `tools/check_release_note.py VERSION` | Checks a release note against its range, after its commit and before the tag. In a monorepo it takes the unit's tag, e.g. `inventory/v2.4.0` | The standard library |
 | `tools/units.py` | Release units as of a commit already made, for the checks above: the same attribution the mint script gives a staged change | The standard library |

@@ -13,23 +13,33 @@ process, so the claim is held to what can be measured:
 - it changes no high-risk path: the ones below, and the project's own in
   .sds/high-risk-paths, one glob a line, which add to them;
 - with every other small commit of the range, it changes at most SMALL_LINES
-  lines, added and removed, outside tests, prose, lockfiles and generated files.
+  lines, added and removed, outside tests, prose, lockfiles and generated files;
+- under Test-Exempt: config, it changes no number the specification states, such
+  as a limit, whatever the new one is. A number of one or two digits is
+  only noted, because a specification holds it for many reasons, and so is any
+  number a commit with a test, or another exemption, changes.
 
 A commit that changes a high-risk path and does not say it is high-risk is
 noted, not failed, and so is a range that holds small commits beside others.
-Whether a change alters who may do what, or a rule nobody wrote down, is the
-review's to say: this check cannot.
+A range with small commits is told when the
+project has no .sds/high-risk-paths: the code that reads stored data has no usual
+place, so only that file can name it. Whether a change alters who may do what, or
+a rule nobody wrote down, is the review's to say: this check cannot.
 """
 from __future__ import annotations
 
 import argparse
+import re
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from change_id import repo_root
 from check_tests import changes, exemption, is_test, read_patterns
 from commit_msg import RISK_LEVELS, SUBJECT, clean, paragraphs
-from exemptions import git, is_generated, is_prose
-from units import predates_monorepo
+from exemptions import Pair, content, git, is_generated, is_prose
+from units import predates_monorepo, not_an_option
+
+from scan_tests import blank, syntax_of  # check_tests has set its path
 
 PATHS_FILE = Path(".sds") / "high-risk-paths"
 SMALL_LINES = 50
@@ -37,6 +47,12 @@ SPECIFICATION = "docs/specs"
 # Stored data, who may do what, and what holds the project to its own rules.
 HIGH_RISK = ("migrations/*", "auth/*", ".github/workflows/*", ".github/actions/*",
              ".gitlab-ci.yml", ".gitlab/*", "sds-checks.sh", ".sds/*", ".claude/*", ".githooks/*")
+# A number of its own, with a unit or without: not part of an id, a name, a version
+# or a date. A percentage is left out too, since 100% is in most specifications.
+STATED = re.compile(r"(?<![\w.])(?<![A-Za-z]-)(?<!\d{4}-)(?<!\d{4}-\d\d-)(\d+(?:[,_]\d{3})*(?:\.\d+)?)"
+                    r"(?!\.\d|\d|,\d{3}|-\d\d-\d|\s?%)(?=[A-Za-z]{0,3}(?!\w))")
+REMARK = re.compile(r"(?:^|\s)(?:#|//|;).*", re.M)  # a comment, where the language is unknown
+SHORT = 2  # digits
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "bun.lockb", "go.sum",
              "go.work.sum", "Package.resolved", "gradle.lockfile"}
 
@@ -79,10 +95,9 @@ def is_specification(path: str, place: str) -> bool:
     return f"/{place.strip('/')}/" in f"/{path}"
 
 
-def product_lines(root: Path, sha: str, changed, patterns: list[str]) -> int:
-    """The changed lines that count towards the limit of a small change."""
-    counts = line_counts(root, sha)
-    total = 0
+def product_files(root: Path, sha: str, changed: list[Pair], patterns: list[str]) -> list[Pair]:
+    """The changed files whose lines count towards the limit of a small change."""
+    found = []
     for before, after in changed:
         path = after or before or ""
         name = PurePosixPath(path).name
@@ -90,8 +105,36 @@ def product_lines(root: Path, sha: str, changed, patterns: list[str]) -> int:
                 or name.endswith(".lock")
                 or is_generated(root, sha if after else f"{sha}^", path)):
             continue
-        total += counts.get(path, 0)
-    return total
+        found.append((before, after))
+    return found
+
+
+def numbers(text: str) -> Counter[str]:
+    return Counter(re.sub(r"[,_]", "", number) for number in STATED.findall(text))
+
+
+def without_comments(text: str, path: str | None) -> str:
+    syntax = syntax_of(path or "")
+    return blank(text, syntax)[0] if syntax else REMARK.sub("", text)
+
+
+def stated_values(root: Path, sha: str, files: list[Pair], specs: str) -> list[tuple[str, str]]:
+    """Each number a commit takes out of the product's files that the specification
+    states, and where. One that only moves, between lines or files, is still there."""
+    gone: Counter[str] = Counter()
+    for before, after in files:
+        gone.update(numbers(without_comments(content(root, f"{sha}^", before), before)))
+        gone.subtract(numbers(without_comments(content(root, sha, after), after)))
+    gone = +gone
+    if not gone:
+        return []
+    stated: dict[str, str] = {}
+    for path in git(root, "ls-tree", "-r", "-z", "--name-only", sha).split("\0"):
+        if is_specification(path, specs) and is_prose(path):
+            for count, line in enumerate(content(root, sha, path).splitlines(), 1):
+                for number in numbers(line):
+                    stated.setdefault(number, f"{path}:{count}")
+    return [(number, stated[number]) for number in sorted(gone.keys() & stated.keys())]
 
 
 def findings(root: Path, revisions: str,
@@ -120,7 +163,9 @@ def findings(root: Path, revisions: str,
                                "Risk-Level: high: the review decides whether it is")
             continue
         small += 1
-        lines += product_lines(root, sha, changed, tests)
+        files = product_files(root, sha, changed, tests)
+        counts = line_counts(root, sha)
+        lines += sum(counts.get(after or before or "", 0) for before, after in files)
         parsed = SUBJECT.match(subject)
         kind = parsed["type"] if parsed else ""
         why = []
@@ -137,10 +182,22 @@ def findings(root: Path, revisions: str,
                            "wording may change")
         elif specified:
             why.append(f"it changes the specification, {', '.join(specified)}")
+        for number, place in stated_values(root, sha, files, specs):
+            if exemption(body) == "config" and len(number) > SHORT:
+                why.append(f"it changes {number}, which {place} states, so this is a rule and no "
+                           "configuration value: give it a test in place of the exemption, or, if "
+                           "that is another value, another level")
+            else:
+                notices.append(f"{where}: changes {number}, which {place} states: if that is the "
+                               "same value, a rule changes and it is not small")
         failures += [f"{where}: is not small: {reason}" for reason in why]
     if lines > SMALL_LINES:
         failures.append(f"the small commits of {revisions} change {lines} lines together, and a "
                         f"small change has at most {SMALL_LINES}")
+    if small and not (root / PATHS_FILE).is_file():
+        notices.append(f"this project has no {PATHS_FILE.as_posix()}, so no check knows which code "
+                       "reads stored data or takes money: the review asks whether a small commit "
+                       "touches it")
     if small and small < checked:
         notices.append(f"{small} of {checked} commits are small: a change has one level, the "
                        "highest any of its commits needs")
@@ -149,7 +206,7 @@ def findings(root: Path, revisions: str,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check that a change marked small is small.")
-    parser.add_argument("--range", required=True, metavar="A..B",
+    parser.add_argument("--range", required=True, type=not_an_option, metavar="A..B",
                         help="the revision range to check, the whole change")
     parser.add_argument("--specs", default=SPECIFICATION,
                         help="where a service keeps its specification, when its conventions "

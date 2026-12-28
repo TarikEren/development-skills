@@ -257,8 +257,9 @@ a stub, and the migration.}
 ## Risk
 
 {For each high task: the worst realistic damage and whom it reaches, how it would
-be noticed, how it is undone and where that was tried, or that it cannot be, and
-who agreed to it. "None" when every task is normal.}
+be noticed, the steps that undo it, or that it cannot be undone, and who agreed to it
+before any code. Then, once they were tried: what they printed, what was corrected,
+and who agreed again. "None" when every task is normal.}
 
 ## Fixtures and helpers
 
