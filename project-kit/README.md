@@ -27,7 +27,7 @@ generated project runs to stay on them.
    `sds-project` skill has recorded it: `ci/github/.github/workflows/sds.yml`
    or `ci/gitlab/.gitlab-ci.yml`. For another provider, or none, it copies
    `ci/other/sds-checks.sh` to the project's root, for its pipeline or a person to
-   run, per `sds-ci/references/other-provider.md`. Each runs the commit, test, specification
+   run, per `sds-ci/references/other-provider.md`. Each runs the commit, test, risk level, specification
    and release note checks from a checkout of this repository at the pinned
    release, and the first two hold a marked place for a service's conformance
    check. A generator that does not know the provider copies none, and the
@@ -36,7 +36,9 @@ generated project runs to stay on them.
    tests live where the test check's built-in list would not find them. A
    project whose tests follow its language's usual layout needs no file. It MAY
    also write `.sds/time-zone`, a fixed offset such as `+03:00`, when the
-   user wants `Change-Id` timestamps in local time rather than UTC.
+   user wants `Change-Id` timestamps in local time rather than UTC, and
+   `.sds/high-risk-paths`, one glob per line, for code that no small change may
+   touch, such as the module that takes payments.
 6. **Leaves the other facts to the assistant**, or asks for them itself:
    `.sds/project-kind` first, because it decides which rules and which other facts
    the project needs. In a monorepo each unit records its own, and lists its shared
@@ -174,6 +176,7 @@ If this repository is private:
 | `tools/commit_msg.py --hook FILE` | Checks one message as a commit-msg hook, minting a missing `Change-Id` | The standard library |
 | `tools/commit_msg.py --range A..B` | Checks every non-merge commit in a range | The standard library |
 | `tools/check_tests.py --range A..B [--main REF]` | Checks that every `feat` and `fix` commit in a range adds something to a test that can prove a behaviour, or names its exemption in a `Test-Exempt:` trailer, per `sds-testing`. A deleted or moved test, a comment, and, in a language the scan reads, a skipped or assertion-free test do not count. An exemption fails when the commit changes more than it covers. `--main` names the main branch, so that a unit's acceptance tests are found on its branch before the range. Test paths come from `.sds/test-paths` at the checkout, or a built-in list | The standard library |
+| `tools/check_levels.py --range A..B` | Checks that the commits marked `Risk-Level: small` are a small change, per **The risk level** in `sds-project`: no feature or breaking change, no specification or high-risk path touched, and at most 50 product lines changed over the whole range. It notes a high-risk path in a commit not marked `high`, and a range that mixes small with other commits. `--specs` names another place for the specification | The standard library |
 | `tools/check_project.py --range A..B` | Scans the test files a range changes for skipped, focused and assertion-free tests, and checks each service's specification and what the tests cite, up to the stage before the stage plan's. A service with no specification yet is reported as not checked. `--specs` names another place for it | The standard library |
 | `tools/check_release_note.py VERSION` | Checks a release note against its range, after its commit and before the tag. In a monorepo it takes the unit's tag, e.g. `inventory/v2.4.0` | The standard library |
 | `tools/units.py` | Release units as of a commit already made, for the checks above: the same attribution the mint script gives a staged change | The standard library |

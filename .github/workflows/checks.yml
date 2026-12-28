@@ -47,6 +47,7 @@ jobs:
         run: |
           python project-kit/tools/commit_msg.py --range "$BASE..$HEAD"
           python project-kit/tools/check_tests.py --range "$BASE..$HEAD" --main origin/main
+          python project-kit/tools/check_levels.py --range "$BASE..$HEAD"
           python project-kit/tools/check_project.py --range "$BASE..$HEAD"
 
       - name: Check the commits this push adds
@@ -56,6 +57,7 @@ jobs:
         run: |
           python project-kit/tools/commit_msg.py --range "$BASE..$HEAD"
           python project-kit/tools/check_tests.py --range "$BASE..$HEAD" --main origin/main
+          python project-kit/tools/check_levels.py --range "$BASE..$HEAD"
           python project-kit/tools/check_project.py --range "$BASE..$HEAD"
 
       - name: Check the release note
