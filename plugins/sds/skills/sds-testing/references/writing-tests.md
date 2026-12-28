@@ -15,6 +15,9 @@ Every test is seen failing for the missing behaviour, per `SKILL.md`, in the ord
 
 A test earns its place by protecting observable behavior, not by increasing coverage, freezing implementation details, or satisfying process requirements.
 
+The examples are written in TypeScript. The principle beside each holds in any
+language.
+
 ## Project-specific testing rules
 
 This reference describes general test-quality principles. It does not
@@ -26,7 +29,7 @@ replace `SKILL.md`, the project's own testing workflow or specialized code skill
    Follow their precedence rules.
 2. Identify the test ownership model, visibility restrictions, available
    tiers, fixtures, test runner and execution interface.
-3. Read the relevant backend or frontend skill for the subject under test.
+3. Read the stack's skill for the subject under test, where it has one.
 4. Apply this reference's quality gates within the project's requirements.
 
 ### What `SKILL.md` and the project govern

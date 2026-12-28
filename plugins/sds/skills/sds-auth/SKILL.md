@@ -1,20 +1,24 @@
 ---
 name: sds-auth
-description: Authentication and authorization conventions. Use when protecting an endpoint, deciding which credential a caller needs, validating a token, or choosing the error code for a rejected request.
+description: Authentication and authorization conventions, for any identity provider, for an app that keeps its own accounts, and for one nobody signs in to. Use when protecting an endpoint, deciding which credential a caller needs, validating a token or a session, answering a request for somebody else's record, or choosing the error code for a rejected request.
 ---
 
 # Authentication and Authorization
 
 Three kinds of caller exist across the estate, and every protected endpoint
-accepts the ones its table row names.
+accepts the ones its table row names. The whole of this skill applies to a
+service; **The kind** in `sds-project/SKILL.md` says what holds for a project of
+another kind.
 
 The keywords MUST, SHOULD and MAY are used as in RFC 2119.
 
 - `references/credentials.md` — token format, claims, lifetimes and rotation,
-  the roles, and the company roles, for every identity provider.
+  the roles, and the user roles, for every identity provider.
 - `references/entra-id.md` and `references/keycloak.md` — how each identity
   provider meets them. The project's `.sds/identity-provider`, per
   `sds-project/SKILL.md`, says which applies.
+- `references/other-provider.md` — any other provider, an app's own accounts and
+  sessions, and an app without a provider, where the fact is `other` or `none`.
 
 Paths such as `sds-logging/references/log-record.md` name a file in another
 skill of this plugin, relative to the plugin's skills directory: the parent
@@ -26,12 +30,12 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
 |-----------|-----|---------|
 | **App** | A service acting as itself, with no human behind the call | Service-to-service calls |
 | **Operator** | A person holding the operator role, authenticated as themselves — directly, or through a tool acting for them | Administrative endpoints — `GET /api/admin/logs` and the full health report |
-| **Employee** | A person signed in to an app as themselves, holding the company roles its endpoints require | The app's own endpoints: its pages, the server functions they call, and its `/api/v{major}/` endpoints for people |
+| **User** | A person signed in to an app as themselves, holding the user roles its endpoints require | The app's own endpoints: its pages, the code on the server they call, and its `/api/v{major}/` endpoints for people |
 
 How a token is told apart as one kind or another, how a tool acts for a
-person, and which company roles exist, are in `references/credentials.md`. A
-guest invited from outside the company is an employee here: they hold company
-roles as anyone does.
+person, and which user roles exist, are in `references/credentials.md`. An
+employee, a customer and an invited guest are all users: what differs between
+them is the roles they hold.
 
 There is no fourth kind. An endpoint that seems to need one is misdesigned.
 
@@ -44,6 +48,8 @@ able to reach an admin endpoint could read every app's logs.
 Authorization: Bearer <token>
 ```
 
+- An app that keeps its own sessions carries a person's in a cookie instead, per
+  `references/other-provider.md`. Every other rule here holds for it.
 - Credentials MUST be sent in the `Authorization` header, never in a query
   string, path segment, or request body. A token in a URL is written into
   `ACCESS` log records, where `sds-logging` forbids it from appearing — and it
@@ -71,7 +77,7 @@ disagree that file wins and this one MUST be corrected.
 | 6 | Verification needs the identity provider and it is unreachable | `AUTH-5500` | 503 |
 | 7 | The endpoint accepts only some origins, and the request's `Origin` is not one of them | `PERM-4153` | 403 |
 | 8 | Authenticated; endpoint requires operator, caller is not one — an app, or a person without the operator scope and role | `PERM-4151` | 403 |
-| 9 | Authenticated; target belongs to another principal | `PERM-4152` | 403 |
+| 9 | Authenticated; target belongs to another principal, and the caller may know it exists | `PERM-4152` | 403 |
 | 10 | Authenticated; not permitted for any other reason | `PERM-4150` | 403 |
 
 Expiry is checked before signature validity so that an expired token yields
@@ -89,6 +95,14 @@ Each step is a test to write before the check it covers: the Auth table in
 `sds-testing/references/contract-tests.md` has a case for every one.
 
 ## What a rejection may say
+
+**A record that belongs to another principal is not found**: 404 with
+`RES-4200`, exactly as for an identifier no record has, because a 403 would
+confirm that it exists. `PERM-4152`, step 9, is for a target the caller may
+already know of, such as a shared document only its owner may edit. The rule and
+its reason are in `sds-logging/references/code-prefixes.md`. It is met by looking
+a record up by its identifier *and* its owner, in one query, so that a stranger's
+record is never loaded.
 
 A 401 or 403 response MUST NOT reveal whether the target exists, which claim
 failed, or whether the principal exists. The `code` distinguishes the cases

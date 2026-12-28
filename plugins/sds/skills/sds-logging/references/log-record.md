@@ -155,7 +155,7 @@ dashboard or a runbook can rely on the name. Any other key is the app's own.
 | `request` | The request's identifier, per **Correlation** below |
 | `job` | A background run's identifier, in place of `request` |
 | `op` | The operation the record belongs to, from a bounded set the app's binding defines |
-| `user` | The person concerned, by the principal key their token carries, a lowercase UUID: Entra's `oid`, or Keycloak's `sub`, per `sds-auth/references/credentials.md`. Never a name, an email or a UPN |
+| `user` | The person concerned, by their principal key, a lowercase UUID: Entra's `oid`, Keycloak's `sub`, or the one the app gives them, per **An app's own users** in `sds-auth/references/credentials.md`. Never a name, an email or a UPN |
 | `attempt` | Which attempt of a retried outbound call this is, counting from 1 |
 | `error` | A failure's own text where it says more than its code's meaning, written `Name: message`: the error's name, then an exception's message or a driver's error |
 | `cause` | The errors beneath that one, outermost first, each written `Name: message` and joined by ` <- ` |

@@ -21,7 +21,8 @@ there, and run again.
 In a repository holding one service, the id is the one at the root. In a
 monorepo, whose release units each hold their own id below the root, the
 script works out which units the staged changes affect, per **Release units**
-in references/release-notes.md. It mints with that unit's id when they
+in references/release-notes.md: from pnpm's workspace, and from each unit's own
+.sds/depends-on, which a unit pnpm knows nothing of has to have. It mints with that unit's id when they
 affect exactly one, and otherwise with the monorepo's id from the root,
 printing after it the Affects: and Changes-Package: trailers the commit
 carries, one per line.
@@ -51,12 +52,44 @@ CHANGE_ID = re.compile(
     r"^(?P<software_id>[a-z0-9]+(?:-[a-z0-9]+)*)-(?P<timestamp>\d{8}T\d{6}Z?)-(?P<random>[a-z0-9]{4,})$")
 ID_FILE = Path(".sds") / "software-id"
 ZONE_FILE = Path(".sds") / "time-zone"
-# The monorepo's workspace, and the root files every unit's closure holds,
-# per **Release units**; root tsconfig*.json files join them.
+# What a unit is built from outside its directory, one path of the repository a line.
+DEPENDS_FILE = Path(".sds") / "depends-on"
 WORKSPACE_FILE = "pnpm-workspace.yaml"
-LOCKFILE = "pnpm-lock.yaml"
-ROOT_BUILD_FILES = frozenset({"package.json", WORKSPACE_FILE, "turbo.json", ".npmrc",
-                              ".nvmrc"})
+# The root files every unit's closure holds, per **Root files** in release-notes.md;
+# root tsconfig*.json files join them.
+ROOT_BUILD_FILES = frozenset({
+    "package.json", WORKSPACE_FILE, "turbo.json", "nx.json", "lerna.json", ".npmrc",
+    ".yarnrc.yml", "bunfig.toml", "deno.json", ".nvmrc", ".node-version",
+    "pyproject.toml", "Pipfile", ".python-version",
+    "Cargo.toml", "rust-toolchain", "rust-toolchain.toml", "go.work", "go.mod",
+    "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
+    "settings.gradle.kts", "gradle.properties", ".java-version", "build.sbt",
+    "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+    "global.json", "nuget.config", "Gemfile", ".ruby-version", "composer.json",
+    "Package.swift", "pubspec.yaml", "mix.exs",
+    "CMakeLists.txt", "CMakePresets.json", "meson.build", "conanfile.txt",
+    "conanfile.py", "vcpkg.json", "Makefile", "justfile", "Taskfile.yml",
+    "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel", ".bazelrc", ".bazelversion",
+    "BUILD", "BUILD.bazel", "flake.nix", "flake.lock", ".tool-versions", "mise.toml"})
+ROOT_BUILD_DIRS = ("gradle", "buildSrc", ".mvn", ".cargo")
+# A root lockfile, and the manifests whose change it follows.
+LOCKFILES = {
+    **dict.fromkeys(("pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json",
+                     "yarn.lock", "bun.lock", "bun.lockb"), ("package.json",)),
+    "deno.lock": ("deno.json", "package.json"),
+    **dict.fromkeys(("uv.lock", "poetry.lock", "pdm.lock"), ("pyproject.toml",)),
+    "Pipfile.lock": ("Pipfile",),
+    "Cargo.lock": ("Cargo.toml",),
+    **dict.fromkeys(("go.sum", "go.work.sum"), ("go.mod",)),
+    "gradle.lockfile": ("build.gradle", "build.gradle.kts"),
+    "Gemfile.lock": ("Gemfile",),
+    "composer.lock": ("composer.json",),
+    "Package.resolved": ("Package.swift",),
+    "pubspec.lock": ("pubspec.yaml",),
+    "mix.lock": ("mix.exs",),
+    "conan.lock": ("conanfile.txt", "conanfile.py"),
+    "MODULE.bazel.lock": ("MODULE.bazel",),
+}
 ROOT_TSCONFIG = re.compile(r"^tsconfig[^/]*\.json$")
 DEPENDENCY_FIELDS = ("dependencies", "devDependencies", "peerDependencies",
                      "optionalDependencies")
@@ -144,10 +177,13 @@ def unit_dirs(tree: list[str]) -> list[str]:
 
 
 def needed_files(tree: list[str]) -> list[str]:
-    """The files attribute() reads: the ids, the workspace file and the manifests."""
-    marker = ID_FILE.as_posix()
-    return [marker, WORKSPACE_FILE, *(path for path in tree if path.endswith("/package.json")),
-            *(f"{unit}/{marker}" for unit in unit_dirs(tree))]
+    """The files attribute() reads: the ids, the lists, and pnpm's workspace file and
+    manifests where there is a workspace."""
+    marker, depends = ID_FILE.as_posix(), DEPENDS_FILE.as_posix()
+    manifests = ([path for path in tree if path.endswith("/package.json")]
+                 if WORKSPACE_FILE in tree else [])
+    return [marker, WORKSPACE_FILE, *manifests,
+            *(f"{unit}/{name}" for unit in unit_dirs(tree) for name in (marker, depends))]
 
 
 def _workspace_globs(text: str) -> list[str]:
@@ -197,6 +233,25 @@ def _inside(path: str, directory: str) -> bool:
     return path == directory or path.startswith(directory + "/")
 
 
+def _listed(text: str, where: str, tree: list[str]) -> list[str]:
+    """The paths a unit's .sds/depends-on lists, or exit explaining what is wrong."""
+    paths = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        path = line.removeprefix("./").rstrip("/")
+        if (line.startswith("/") or any(part in ("", ".", "..") for part in path.split("/"))
+                or set(path) & set("*?[")):
+            raise SystemExit(f"{where} lists {line!r}: each line is one folder or file, from "
+                             "the repository's root, with no pattern and no leading /.")
+        if not any(_inside(known, path) for known in tree):
+            raise SystemExit(f"{where} lists {line!r}, and the repository holds nothing "
+                             "there. Correct the path, or take the line out.")
+        paths.append(path)
+    return paths
+
+
 def attribute(tree: list[str], contents: dict[str, str | None], changed: list[str],
               where: str = "") -> Attribution:
     """Who a change belongs to in a monorepo, per **Release units**.
@@ -237,35 +292,59 @@ def attribute(tree: list[str], contents: dict[str, str | None], changed: list[st
                            for dep, spec in (data.get(field) or {}).items()
                            if isinstance(spec, str) and spec.startswith("workspace:")}
 
-    root_change = any("/" not in path and (path in ROOT_BUILD_FILES
-                                           or ROOT_TSCONFIG.match(path))
+    # What each unit lists. pnpm's manifests can say it instead; nothing else here can.
+    lists: dict[str, list[str]] = {}
+    for unit in units:
+        file = f"{unit}/{DEPENDS_FILE.as_posix()}"
+        text = contents.get(file)
+        if text is None and not any(_inside(d, unit) for d in deps):
+            raise SystemExit(
+                f"{file}{where} does not exist, so a change to a folder {unit}/ shares would "
+                "be credited to nobody. List there each folder or file outside "
+                f"{unit}/ that it is built from, one a line, or leave the file empty when "
+                "there is none.")
+        lists[unit] = _listed(text or "", f"{file}{where}", tree)
+
+    root_change = any(path in ROOT_BUILD_FILES or ROOT_TSCONFIG.match(path)
+                      or any(_inside(path, d) for d in ROOT_BUILD_DIRS)
                       for path in changed)
-    # The lockfile belongs to the units whose package.json the change edits,
-    # which their closures already reach, or to every unit when it edits none.
-    lockfile_alone = LOCKFILE in changed and not any(
-        PurePosixPath(path).name == "package.json" for path in changed)
+    # A lockfile belongs to the units whose own manifest the change edits, which
+    # their closures already reach, or to every unit when it edits none.
+    names = {PurePosixPath(path).name for path in changed}
+    lockfile_alone = any(path in LOCKFILES and not names.intersection(LOCKFILES[path])
+                         for path in changed)
     affected: list[str] = []
     for unit in units:
-        # The unit's directory and every package its packages reach, transitively.
+        # The unit's directory, what it lists, and every package and list those reach.
         reached: set[str] = set()
-        queue = [d for d in deps if _inside(d, unit)]
+        queue = [unit]
         while queue:
-            directory = queue.pop()
-            if directory not in reached:
-                reached.add(directory)
-                queue += [dirs_by_name[name] for name in deps[directory]
-                          if name in dirs_by_name]
-        reached.add(unit)
+            path = queue.pop()
+            if path in reached:
+                continue
+            reached.add(path)
+            for directory in deps:
+                if _inside(directory, path):
+                    queue += [dirs_by_name[name] for name in deps[directory]
+                              if name in dirs_by_name]
+            for other in units:
+                if _inside(path, other) or _inside(other, path):
+                    queue += lists[other]
         if (root_change or lockfile_alone
                 or any(_inside(path, d) for path in changed for d in reached)):
             affected.append(ids[unit])
     affected.sort()
-    shared = sorted(name for name, directory in dirs_by_name.items()
-                    if not any(_inside(directory, unit) for unit in units)
-                    and any(_inside(path, directory) for path in changed))
+    # Each shared path, by its package's name or as the closest list names it.
+    shared: set[str] = set()
+    listed = sorted({path for paths in lists.values() for path in paths}, key=len)
+    for path in changed:
+        if any(_inside(path, unit) for unit in units):
+            continue
+        packages = [name for name, d in dirs_by_name.items() if _inside(path, d)]
+        shared.update(packages or [p for p in listed if _inside(path, p)][-1:])
     if len(affected) == 1:
         return Attribution(affected[0], (), (), True)
-    return Attribution(monorepo_id, tuple(affected), tuple(shared), True)
+    return Attribution(monorepo_id, tuple(affected), tuple(sorted(shared)), True)
 
 
 def _git(root: Path, *args: str) -> str:

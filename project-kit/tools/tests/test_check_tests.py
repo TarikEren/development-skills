@@ -21,12 +21,19 @@ class IsTestTest(unittest.TestCase):
     def test_test_file_names_count_in_any_directory(self):
         for path in ("app/test_orders.py", "app/orders_test.py", "orders/handler_test.go",
                      "src/orders.test.ts", "src/orders.spec.js", "src/OrderServiceTest.java",
-                     "src/OrderServiceTests.cs", "src/OrderTest.kt"):
+                     "src/OrderServiceTests.cs", "src/OrderTest.kt", "lib/order_test.dart",
+                     "lib/order_test.exs", "src/order_test.cc", "src/order_test.cpp",
+                     "src/OrderTest.php", "Sources/OrderTests.swift", "src/OrderSpec.scala",
+                     "src/order.test.mjs", "scripts/order.bats", "scripts/Order.Tests.ps1",
+                     "app/src/androidTest/java/Order.kt", "Tests/OrderKit/Order.swift",
+                     "src/Orders.Tests/Order.cs", "src/order_test.zig", "test-order.R",
+                     "t/order.t", "src/order_test.clj", "order_spec.lua"):
             self.assertTrue(is_test(path, DEFAULT_PATTERNS), path)
 
     def test_files_that_only_look_like_tests_do_not_count(self):
         for path in ("src/orders.py", "appsettings.test.json", "openapi.spec.yaml",
-                     "src/Latest.java", "contest/main.go", "docs/testing.md"):
+                     "src/Latest.java", "contest/main.go", "docs/testing.md",
+                     "src/order.rs", "src/latest.mjs"):
             self.assertFalse(is_test(path, DEFAULT_PATTERNS), path)
 
     def test_matching_is_case_sensitive_on_every_platform(self):
@@ -255,6 +262,17 @@ class RepositoryTest(unittest.TestCase):
             with self.subTest(useless):
                 self.assertRejected({"tests/a.test.ts": self.TEST + useless + "\n",
                                      "src/x.ts": useless})
+
+    def test_a_test_inside_a_product_file_counts_where_the_language_puts_it_there(self):
+        code = "pub fn f() -> i32 { 1 }\n"
+        tests = "#[cfg(test)]\nmod tests {\n  #[test]\n  fn a() { %s }\n}\n"
+        self.commit("chore: start", {"src/a.rs": code})
+        for name, source, failing in (
+                ("a.rs", code + "pub fn g() {}\n", 1),
+                ("a.rs", code + tests % "assert_eq!(f(), 1);", 0),
+                ("b.rs", code + tests % "f();", 1)):
+            self.commit("feat: x", {f"src/{name}": source})
+            self.assertEqual(len(findings(self.root, "HEAD~1..HEAD")[0]), failing, source)
 
     def test_a_changed_expectation_counts(self):
         self.commit("chore: start", {"tests/a.test.ts": self.TEST})

@@ -29,7 +29,7 @@ not all the app's users.
 |-------|-----------|
 | `principal` is `app` | App |
 | `scope` holds `AUTH_OPERATOR_SCOPE`, and `roles` holds `operator` | Operator |
-| Any other person's token | Employee |
+| Any other person's token | User |
 | A token without `roles` | Rejected, `AUTH-4101` |
 
 Every client's service-account user carries the attribute `principal` = `app`,
@@ -54,7 +54,7 @@ realm. `AUTH_TENANT_ID` is unused; the realm is fixed by `iss`.
 - "Assignable to" is kept by assignment: a user role is granted only to
   people or their groups, and an application role only to service-account
   users.
-- **Company roles:** each role's group is given the matching client
+- **User roles:** each role's group is given the matching client
   role of every app that requires it, so its members' tokens carry the role
   in `roles`.
 

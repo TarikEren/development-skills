@@ -1,23 +1,24 @@
 {
+  "code": [],
+  "acceptance": [],
+  "dependencies": ["node_modules", ".venv", "vendor"],
+  "tiers": {},
   "roles": {
     "developer": {
       "agents": ["developer", "*-developer"],
       "hidden": [
-        "tests/**",
-        "e2e/**",
+        "{acceptance}",
         "docs/review_findings/**",
         ".test-results/**",
         "test-results/**",
-        "playwright-report/**"
+        "playwright-report/**",
+        "coverage/**"
       ],
       "visible": ["tests/README.md"],
-      "writes": ["src/**", "app/**", "lib/**", "public/**"],
+      "writes": ["{code}"],
       "commands": [
-        "pnpm run test:results *",
-        "pnpm run test:prove *",
-        "pnpm run typecheck",
-        "pnpm run lint",
-        "pnpm run build",
+        "python3 .claude/roles/test_results.py --view developer *",
+        "python3 .claude/roles/prove.py --role developer *",
         "git status *",
         "git add *",
         "git commit *"
@@ -32,21 +33,17 @@
     "tester": {
       "agents": ["tester", "qa-engineer"],
       "hidden": [
-        "src/**",
-        "app/**",
-        "lib/**",
+        "{code}",
         "docs/review_findings/**",
         ".test-results/**",
         "test-results/**",
         "playwright-report/**",
         "coverage/**"
       ],
-      "visible": [],
-      "writes": ["tests/**", "e2e/**"],
+      "visible": ["{acceptance}"],
+      "writes": ["{acceptance}"],
       "commands": [
-        "pnpm run test:results:tester *",
-        "pnpm run typecheck:tests",
-        "pnpm run lint",
+        "python3 .claude/roles/test_results.py --view tester *",
         "git status *",
         "git add *",
         "git commit *"
@@ -63,14 +60,13 @@
       "agents": ["reviewer", "*-reviewer"],
       "hidden": [],
       "visible": [],
-      "writes": ["docs/review_findings/{agent}/**"],
+      "writes": [
+        "docs/review_findings/{agent}/**"
+      ],
       "proves": ["**"],
       "commands": [
-        "pnpm run test:results:tester *",
-        "pnpm run test:prove:reviewer *",
-        "pnpm run typecheck",
-        "pnpm run typecheck:tests",
-        "pnpm run lint",
+        "python3 .claude/roles/test_results.py --view tester *",
+        "python3 .claude/roles/prove.py --role reviewer *",
         "git status *",
         "git diff *",
         "git log *",
@@ -86,7 +82,5 @@
         "review_record.py"
       ]
     }
-  },
-  "acceptance": ["tests/**", "e2e/**"],
-  "tiers": {}
+  }
 }

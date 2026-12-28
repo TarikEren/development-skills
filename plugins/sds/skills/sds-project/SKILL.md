@@ -1,6 +1,6 @@
 ---
 name: sds-project
-description: Project facts, services, document layout and comment limits. Use at the start of work in a project that uses the sds skills, before the first change, to read the choices recorded under .sds/ — the git provider, the identity provider and the test order — and the services the project relies on, such as a log aggregator, an email service or a shared database, and to ask the user for any that are missing; when work first needs a service nobody has determined; when the user changes a fact or a service; when creating, finding or moving a project's documents — its specification, questions, stage plan, review record or release notes — to learn where each goes; and when writing or reviewing code comments, which are limited to 5 lines a block and 30 words a line.
+description: Project facts, kind, services, document layout and comment limits, for a project in any language. Use at the start of work in a project that uses the sds skills, before the first change, to read the choices recorded under .sds/ — what kind of project it is, the git provider, the identity provider and the test order — and the services it relies on, such as a log aggregator or a shared database, and to ask the user for any that are missing; to learn which sds skills apply to this kind of project, and which rule wins when two disagree; when the user changes a fact or a service; when creating, finding or moving a project's documents — its specification, questions, stage plan, review record or release notes — to learn where each goes; and when writing or reviewing code comments, which are limited to 5 lines a block and 30 words a line.
 ---
 
 # Project facts
@@ -28,10 +28,86 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
 The **estate**, in every skill of this plugin, is all the apps one person or
 organisation runs on these conventions. It may be a single app.
 
-This plugin holds no skill for a particular language or framework. Where a
-skill names the **stack's** skill, or its UI, server or code skill, it means
-the one the project's conventions name, and otherwise those conventions
-themselves.
+In a skill that applies to every kind of project, **service** and **app** mean
+the thing being built, a library or a command-line tool included, unless the
+rule is about something only a running service has, such as an endpoint.
+
+## The kind
+
+What a project is decides which rules it needs. `.sds/project-kind` holds it:
+
+| Kind | Is | For example |
+|------|----|-------------|
+| `service` | A process that keeps running where the project deploys it | A web app with its pages, an API, a queue's consumer |
+| `job` | Work that starts, ends, and leaves no process between runs | A nightly import, a data pipeline |
+| `application` | A program people install or start themselves | A command-line tool, a desktop or mobile app, a game, a device's firmware |
+| `library` | Code other programs import or link | A package, an SDK, a plugin |
+| `other` | None of these | Infrastructure definitions, a dataset, a set of documents |
+| `monorepo` | A repository's root that holds several units, each with a kind of its own | The root alone, never a unit |
+
+`sds-project`, `sds-planning`, `sds-testing`, `sds-reviewing`, `sds-commit`
+and `sds-ci` apply to every kind. The others apply as this table says:
+
+| Skill | `service` | `job` | `application` | `library`, `other` |
+|-------|-----------|-------|---------------|--------------------|
+| `sds-api-design` | All of it | `sds-api-design/references/service-calls.md`, where it calls a service | As a job | As a job |
+| `sds-auth` | All of it | The credential it calls a service with | How it signs people in, and the credential it calls a service with | The credential it calls a service with |
+| `sds-logging` | All of it | All of it | **What MUST NOT be logged** | **What MUST NOT be logged** |
+| `sds-config` | All of it | All of it | All of it, per its **By kind** | As its **By kind** says |
+| `sds-database` | Where it stores data | Where it stores data | Where it stores data | Where it stores data |
+
+- **A rule whose skill does not apply is not a gap.** Nobody reports a
+  command-line tool for having no health endpoint, or adds one.
+- **A project MAY adopt more than its kind needs.** Its conventions then name
+  the skill, or the part of it.
+- **A repository that builds several kinds** holds one release unit for each,
+  per **Release units** in `sds-commit/references/release-notes.md`, such as a
+  mobile app and the service behind it. Where they release as one, the kind is
+  the first of the table that is true of any part.
+
+## Which rule wins
+
+Highest first:
+
+1. **A deviation the specification records as a decision**, per **Decisions**
+   in `sds-planning/SKILL.md`. It names the rule it departs from, and why.
+2. **The `sds-*` skills.** Where two overlap, each says which is normative.
+3. **The project's own conventions**, such as its `/CLAUDE.md`. They decide what
+   the skills leave open, and MAY be stricter than a skill. Where one is looser
+   than a skill or contradicts it, the skill wins and the convention gets
+   corrected, or becomes a decision under 1.
+4. **The language's and the framework's own conventions**, for everything else.
+
+A convention that quietly overrules a skill is found only by whoever relied on
+the skill, which is why a deviation has to be written down as one.
+
+## The stack
+
+These skills name no language, framework or system that a project must use, and
+hold no skill for a particular one. Where a skill names the **stack's** skill,
+or its UI, server or code skill, it means the one the project's conventions
+name, and otherwise those conventions themselves. An example written in one
+language or for one engine is an example: the rule beside it holds in any.
+
+The project's conventions MUST name, because the other skills rely on it:
+
+| What | Holds |
+|------|-------|
+| Languages and versions | The compiler's, the interpreter's or the engine's, as the project pins them |
+| Systems | What the result has to run on: operating systems, processors, browsers, devices |
+| Commands | How to install the dependencies, format, lint, check types, build, run, and run each test tier |
+| Paths | Where the product code is, and where the acceptance tests are |
+
+- **Read them from the repository first**: its manifests, its task runner and
+  its CI file. Run each command once before recording it, and ask only for what
+  the repository does not answer.
+- **`none` is an answer.** A language without a type checker has no typecheck,
+  and an interpreted one may have no build. A step a skill names is then met,
+  and is not reported as not run. A tool the stack has and the project does not
+  use yet is a question for the user, not a `none`.
+- **The tools these skills ship need git and Python 3.10 or later**, whatever
+  the project is written in. Where a command here says `python`, use the name
+  that starts it on the machine, such as `python3`.
 
 ## The facts
 
@@ -41,15 +117,28 @@ surrounding whitespace is ignored.
 | File | Values | Decides | Read by |
 |------|--------|---------|---------|
 | `software-id` | The app's id | Who the app is, in its records and its commits | Per **Allocating an id** in `sds-logging/references/log-record.md`, which is normative for it |
-| `git-provider` | `github`, `gitlab` | The CI file, how protected paths and branches are enforced | `sds-ci/SKILL.md` |
-| `identity-provider` | `entra-id`, `keycloak` | Who issues the tokens, and what their claims are called | `sds-auth/SKILL.md` |
+| `project-kind` | `service`, `job`, `application`, `library`, `other`, `monorepo` | Which rules apply | **The kind** above |
+| `git-provider` | `github`, `gitlab`, `other`, `none` | The CI file, how protected paths and branches are enforced | `sds-ci/SKILL.md` |
+| `identity-provider` | `entra-id`, `keycloak`, `other`, `none` | Who signs people and apps in, and what their claims are called. Asked of a service, a job and an application | `sds-auth/SKILL.md` |
 | `test-order` | `tests-first`, `implementation-first` | Whether a behaviour's tests or its code come first | `sds-testing/SKILL.md` |
 
 A fact is read from the nearest `.sds/{fact}` above the file at hand,
 never looking past the repository's root, as the software id is. In a
 monorepo the root's facts hold for every unit, and a unit MAY record its own
 `test-order`. `git-provider` and `identity-provider` are the repository's,
-recorded at its root only.
+recorded at its root only. `project-kind` is the exception: each unit records
+its own, and the reader reports it missing rather than take the root's, because
+a unit that took it silently would skip the rules it needs.
+
+`other` names a provider these skills have no page for. The file
+`.sds/services/{fact}.md` then describes it, as a used service, per
+**Services**: `git-provider`'s is read by `sds-ci/references/other-provider.md`,
+and `identity-provider`'s by `sds-auth/references/other-provider.md`. `none`
+says there is no such provider, so nothing is asked twice.
+
+`.sds/depends-on`, in a monorepo, lists what a unit is built from outside its
+own directory. It is not a choice either; **Release units** in
+`sds-commit/references/release-notes.md` says who needs one.
 
 `.sds/test-paths`, the kit's list of test paths, is not a choice and is
 never asked; the project kit's README describes it.
@@ -101,9 +190,9 @@ Interface: https://git.example.com/acme-mailer/README.md
 Answered by: Jane Doe
 ```
 
-- **When it is determined:** `log-aggregator` at initialization, because
-  every app logs. Any other when the specification or the work first needs
-  it, and before any code depends on it.
+- **When it is determined:** `log-aggregator` at initialization, for a service
+  and a job, because each writes log records. Any other when the specification
+  or the work first needs it, and before any code depends on it.
 - **Where it is read:** from the nearest `.sds/services/` above the file
   at hand, as a fact is. In a monorepo the root's file holds for every unit,
   and a unit MAY record its own.
@@ -112,7 +201,8 @@ Answered by: Jane Doe
 
 ## Initialization
 
-Before the first change in a project, read every fact and service:
+Before the first change in a project, read every fact and service its kind
+needs:
 
 ```bash
 python ${CLAUDE_SKILL_DIR}/scripts/read_facts.py
@@ -121,7 +211,8 @@ python ${CLAUDE_SKILL_DIR}/scripts/read_facts.py
 It prints each fact as `fact=value` and each service as
 `services/{capability}=used` or `=not used`. It exits 0 when every one is
 recorded, 1 when one holds a value or field outside its rules, and 2 when one
-is missing, including a `log-aggregator` nobody has determined.
+is missing, including a `log-aggregator` nobody has determined. A missing kind
+is settled first: what else is needed depends on it.
 
 1. **Ask the user for every missing fact**, in one question each, offering
    the values the table allows, and **settle every missing service** per
@@ -132,7 +223,9 @@ is missing, including a `log-aggregator` nobody has determined.
 3. **Set up what the answer needs**, per the skill the table names: the CI
    file for the git provider, the authentication values for the identity
    provider, the transport's values when an aggregator is used.
-4. **Create the missing documents**, per **Documents**.
+4. **Name the stack** in the project's conventions, per **The stack**, where
+   they do not name it yet.
+5. **Create the missing documents**, per **Documents**.
 
 A run nobody attends, such as an AI task in CI, cannot ask, and cannot write
 `.sds/`, which `sds-ci/SKILL.md` protects. It reports each missing fact
@@ -145,6 +238,7 @@ changes one to suit itself. Rewrite the file, then do what the change needs:
 
 | Change | Then |
 |--------|------|
+| `project-kind` | Set up what the new kind needs, and take out what only the old one did, per **The kind** |
 | `git-provider` | Replace the CI file with the new provider's, and move the protected-path and branch rules, per `sds-ci/SKILL.md` |
 | `identity-provider` | Change the authentication values, per `sds-auth/SKILL.md`. Records keep the `user=` values they were written with |
 | A service | Set or remove its configuration, and start or stop using it, per the skill that reads it; `log-aggregator`'s is `sds-logging/SKILL.md` |
@@ -166,7 +260,7 @@ one of them changes.
 | `release-notes` | The release notes, one file per release | `/release-notes/{version}.md` | With each release | `sds-commit/references/release-notes.md` |
 | `tests-readme` | The tests README, where the project keeps one | `/tests/README.md` | With the first helper or tier it describes | `sds-testing/SKILL.md` |
 
-- **Each path starts at the service's directory**: the repository's root, or
+- **Each path starts at the unit's directory**: the repository's root, or
   in a monorepo the release unit's directory, per **Release units** in
   `sds-commit/references/release-notes.md`. An app's documents then travel
   with the app.
@@ -194,7 +288,7 @@ python ${CLAUDE_SKILL_DIR}/scripts/set_up_docs.py --except review-record
 1. **Read the project's own conventions first**, for a document it keeps
    elsewhere, and look for one they do not mention. Leave each out with
    `--except`.
-2. **Run the script** in the service's directory, or give it as `--path`. The
+2. **Run the script** in the unit's directory, or give it as `--path`. The
    first form creates what the table marks *At initialization*; naming
    `questions` or `stage-plan` creates that one. Each file is the skeleton its
    own skill gives, and a file that exists is never changed.
@@ -230,13 +324,17 @@ python ${CLAUDE_SKILL_DIR}/scripts/check_comments.py src
 
 It reports each block over 5 lines and each line over 30 words, with its file
 and line, and exits 0 when there is none, 1 when there is one, and 2 when a
-path does not exist. It reads the comments of C-like languages, `#`-languages,
-SQL, CSS and markup, and skips strings.
+path does not exist or it knows the language of no file it was given. It reads
+the comments of most languages by their file names, and skips strings. It prints
+the file types it does not know: the limits hold there too, and are the
+review's to check.
 
 ## Before handing back
 
 - Every fact and service the work depended on was read, and none was
   guessed.
+- Every skill **The kind** gives this project was followed, and none it does not
+  need was imposed.
 - A service the work needed was determined, then learned, before any code
   depended on it.
 - A fact or a service changed only on the user's word, with what the change

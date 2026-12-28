@@ -117,6 +117,59 @@ class NotACommentTest(CommentTest):
         self.assertClean(self.write("notes.txt", "".join("// prose\n" for _ in range(9))))
 
 
+class LanguagesTest(CommentTest):
+    """The limits hold in any language, so the checker reads as many as it can."""
+
+    LINE = {"//": ("go", "rs", "swift", "dart", "php", "java", "kt", "cs", "cpp", "zig", "fs", "sv",
+                   "proto", "tf", "gradle"),
+            "#": ("rb", "ex", "jl", "nim", "tf", "nix", "cmake", "php", "graphql"),
+            "--": ("lua", "hs", "elm", "adb", "vhd"),
+            ";": ("clj", "el", "scm", "asm"), "%": ("erl",), "!": ("f90",), "'": ("vb",)}
+    BLOCK = {("/*", "*/"): ("go", "rs", "swift", "php", "java", "cs", "tf", "nix"),
+             ("--[[", "]]"): ("lua",), ("{-", "-}"): ("hs",), ("(*", "*)"): ("ml", "fs"),
+             ("{", "}"): ("pas",)}
+
+    def test_six_line_comments_in_each_language(self):
+        for marker, suffixes in self.LINE.items():
+            for suffix in suffixes:
+                with self.subTest(suffix, marker=marker):
+                    path = self.write(f"a.{suffix}", f"{marker} one\n" * 6 + "x\n")
+                    self.assertFinding(path, f"a.{suffix}:1", "6 lines")
+
+    def test_a_block_comment_of_six_lines_in_each_language(self):
+        for (opening, closing), suffixes in self.BLOCK.items():
+            for suffix in suffixes:
+                with self.subTest(suffix):
+                    path = self.write(f"b.{suffix}", f"{opening}\n" + "one\n" * 4 + f"{closing}\nx\n")
+                    self.assertFinding(path, f"b.{suffix}:1", "6 lines")
+
+    def test_what_only_looks_like_a_comment(self):
+        for name, line in (("a.rs", "fn f<'a>(x: &'a str) -> char { '\"' }"),
+                           ("a.php", "#[Test]"), ("a.go", 'x := `\\` + "//"'),
+                           ("a.sv", "assign x = 8'hFF;"), ("a.kt", 'val x = """ // """'),
+                           ("a.lua", 'x = "--"')):
+            with self.subTest(name):
+                self.assertClean(self.write(name, f"{line}\n" * 8))
+
+    def test_a_comment_after_a_rust_lifetime_is_read(self):
+        path = self.write("a.rs", f"fn f<'a>(x: &'a str) {{}} // {words(31)}\n")
+        self.assertFinding(path, "31 words")
+
+    def test_a_type_it_does_not_know_is_said(self):
+        self.write("a.py", "x = 1\n")
+        self.write("b.cobol", "x\n")
+        self.write("c.md", "x\n")
+        status, out = self.check(self.root)
+        self.assertEqual(status, 0, out)
+        self.assertIn(".cobol", out)
+        self.assertNotIn(".md", out)
+
+    def test_nothing_it_knows_is_not_run(self):
+        status, out = self.check(self.write("b.cobol", "x\n"))
+        self.assertEqual(status, 2, out)
+        self.assertIn("NOT RUN", out)
+
+
 class PathsTest(CommentTest):
     def test_a_directory_is_walked(self):
         self.write("src/a.ts", "".join("// one\n" for _ in range(6)))

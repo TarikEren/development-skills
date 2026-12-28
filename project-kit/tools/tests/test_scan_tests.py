@@ -226,7 +226,7 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(status, 1, out)
 
     def test_nothing_it_can_read_is_not_run(self):
-        status, out = self.scan({"a_test.go": "func TestA(t *testing.T) {}\n"})
+        status, out = self.scan({"a_spec.rb": "it('a') { f }\n"})
         self.assertEqual(status, 2, out)
         self.assertIn("NOT RUN", out)
 

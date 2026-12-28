@@ -380,6 +380,29 @@ class CitationTest(SpecTest):
         self.assertIn("--results", out)
 
 
+    def test_a_test_function_cites_in_its_name(self):
+        # No language lets a name hold a hyphen or a dot.
+        for name, source in (
+                ("b_test.go", "func TestWID_30_AC6_a_rule(t *testing.T) { check(t, f()) }"),
+                ("b.rs", "#[test]\nfn wid_30_ac6_a_rule() { assert!(f()); }"),
+                ("BTest.java", "class BTest { @Test void WID_30_AC6() { assertTrue(f()); } }"),
+                ("BTests.cs", 'class BTests { [Fact(DisplayName = "WID-30.AC6: a rule")] '
+                              "public void B() { Assert.True(f()); } }"),
+                ("test_b.py", "def test_wid_30_ac6_a_rule():\n    assert f()\n")):
+            with self.subTest(name):
+                self.setUp()
+                status, out = self.run_check(*self.cite_with(name, source))
+                self.assertEqual(status, 0, out)
+
+    def test_a_name_that_cites_no_criterion_is_found(self):
+        self.assertFinding("b_test.go:1", "WID-30.AC8, which does not exist", args=self.cite_with(
+            "b_test.go", "func TestWID_30_AC8(t *testing.T) { check(t, f()) }"))
+
+    def test_a_test_function_that_proves_nothing_covers_no_criterion(self):
+        self.assertFinding("WID-30.AC6", "no assertion", args=self.cite_with(
+            "b_test.go", "func TestWID_30_AC6(t *testing.T) { f() }"))
+
+
 class ResultsTest(SpecTest):
     """--results: a cited criterion also needs a test that passed."""
 
@@ -452,6 +475,24 @@ class ResultsTest(SpecTest):
         self.assertEqual(status, 0, out)
         self.assertFinding("WID-30.AC6", "no test citing it passed", args=(
             *args, str(self.junit("g.xml", case.format("<skipped/>")))))
+
+    def test_a_test_function_is_found_in_the_report_by_its_name(self):
+        named = "func TestWID_30_AC6(t *testing.T) { check(t, f()) }"
+        shown = ('class BTest { @DisplayName("WID-30.AC6: a rule") @Test '
+                 "void approves() { assertTrue(f()); } }")
+        for file, source, case in (
+                ("b_test.go", named, '<testcase classname="x" name="TestWID_30_AC6">{}</testcase>'),
+                ("BTest.java", shown,
+                 '<testcase classname="com.x.BTest" name="approves()">{}</testcase>'),
+                ("BTest.java", shown,
+                 '<testcase classname="com.x.BTest" name="WID-30.AC6: a rule">{}</testcase>')):
+            with self.subTest(case):
+                self.setUp()
+                args = self.cited_by(file, source)
+                status, out = self.run_check(*args, str(self.junit("g.xml", case.format(""))))
+                self.assertEqual(status, 0, out)
+                self.assertFinding("WID-30.AC6", "failed", args=(
+                    *args, str(self.junit("g.xml", case.format('<failure message="x"/>')))))
 
     def test_a_known_defect_reported_as_passed_is_not_a_pass(self):
         tests = self.citing_tests(*B0, *B1, *B2)

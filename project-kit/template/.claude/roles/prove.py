@@ -7,8 +7,10 @@ in, per **A test that cannot fail proves nothing** in sds-testing.
     python prove.py --role ROLE remove COPY
 
 The copy is outside the repository and holds the working tree as it is, without
-what git ignores and without the files the role does not see. The dependencies
-are linked from the working tree, not installed again. run prints the results as
+what git ignores and without the files the role does not see. The folders
+roles.json lists under dependencies are linked from the working tree, not
+installed again, where git does not hold them. Build output is never linked: a
+build of the unbroken code would hide the rule that was broken. run prints the results as
 the role sees them: a reviewer sees every message. Break the rule in the copy's
 own code, see the test go red, and remove the copy.
 
@@ -35,12 +37,12 @@ sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True  # nothing is added to the project's own folder
 
 from role_guard import (  # noqa: E402 - the path above is set first
-    COPY as PREFIX, is_hidden, with_reports)
+    COPY as PREFIX, Refused, configured, is_hidden)
 
 
 def make(name: str) -> Path:
     configuration = json.loads((HERE / "roles.json").read_text(encoding="utf-8"))
-    role = with_reports(configuration["roles"][name], configuration)
+    role = configured(configuration["roles"][name], configuration)
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                             cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=True)
     copy = Path(os.path.realpath(tempfile.mkdtemp(prefix=PREFIX)))
@@ -56,9 +58,11 @@ def make(name: str) -> Path:
         shutil.copy2(source, target)
         folders.update(Path(name).parents)
     for folder in folders:
-        modules = ROOT / folder / "node_modules"
-        if modules.is_dir():
-            (copy / folder / "node_modules").symlink_to(modules, target_is_directory=True)
+        for dependency in configuration.get("dependencies", []):
+            installed, link = ROOT / folder / dependency, copy / folder / dependency
+            if installed.is_dir() and not link.exists():
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(installed, target_is_directory=True)
     return copy
 
 
@@ -83,7 +87,7 @@ def main() -> int:
     if args.action == "new":
         try:
             print(make(args.role[0]))
-        except (OSError, KeyError, subprocess.CalledProcessError) as error:
+        except (OSError, KeyError, Refused, subprocess.CalledProcessError) as error:
             print(f"NOT RUN - the copy could not be made: {error}")
             return 2
         return 0

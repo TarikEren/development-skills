@@ -48,6 +48,9 @@ implement. Treat a change here as an API change, not a docs tweak.
 - `.sds/software-id` — this repository's own software id, `sds`
 - `.sds/test-order` and `.sds/git-provider` — this repository's own
   recorded choices, per `sds-project`: tests first, on GitHub
+- `.sds/project-kind` — `other`: this repository holds specifications
+- `.sds/time-zone` — `+03:00`, the zone this repository's `Change-Id`
+  timestamps are in
 - `.sds/test-paths` — which paths count as tests here, for the kit's test
   check: the two checkers, their tests, the conformance fixtures and the kit
   tools' unit tests
@@ -79,14 +82,17 @@ one is normative and the other says so:
 | Log retention | `sds-logging/references/log-record.md`, its **Retention** table — `sds-api-design/references/standard-api-endpoints.md` keeps only an app's own window |
 | Standard endpoint schemas | `sds-api-design/references/openapi.yaml` — the markdown beside it is rationale |
 | Outbound call behaviour | `sds-api-design/references/service-calls.md` — timeouts, retries, breakers, idempotency |
-| The roles and the company roles | `sds-auth/references/credentials.md`, its **Roles** and **Company roles** tables |
+| The roles and the user roles | `sds-auth/references/credentials.md`, its **Roles** table and its **User roles** section |
 | The test rule, the test order and its exemptions | `sds-testing/SKILL.md` — `sds-commit/SKILL.md` defines only the trailer that names an exemption |
 | A project's facts and services: the files under `.sds/`, their values and fields, and when they are asked | `sds-project/SKILL.md` — the software id's format and allocation stay in `sds-logging/references/log-record.md` |
+| Which skills and rules apply to a project, and which rule wins | `sds-project/SKILL.md`, its **The kind** and **Which rule wins** sections — a skill that does not apply to every kind says so and refers there |
+| What each kind's configuration comes from | `sds-config/SKILL.md`, its **By kind** table |
 | Where a project's documents go | `sds-project/SKILL.md`, its **Documents** table — every other skill names a document and refers there, and says only what it holds. `set_up_docs.py` beside it holds the same paths, and its unit tests compare the two |
 | The comment limits: 5 lines a block, 30 words a line | `sds-project/SKILL.md`, its **Comments** section |
 | Configuration: one module, validation before ready, declared values, secrets | `sds-config/SKILL.md` — the variable names are fixed where their values are defined: `LOG_LEVEL` and the transport's in `sds-logging/SKILL.md`, the authentication values' in `sds-auth/references/credentials.md`; and `sds-logging/references/log-record.md` keeps the software id out of configuration |
 | Contract test cases | `sds-testing/references/contract-tests.md` — each case restates one assertion; its code, status or field stays normative in the source the case names |
 | Release units: attribution, trailers and a unit's release range | `sds-commit/references/release-notes.md`, its **Release units** section — `mint_change_id.py` implements attribution for the staged change, the kit's `units.py` applies the same code to commits already made, and `SKILL.md` restates the trailers and the scope of a breaking commit |
+| What a unit is built from outside its directory, and the root files | `sds-commit/references/release-notes.md`, its **What a unit is built from** and **Root files** sections — `mint_change_id.py` implements both |
 | Schema and migration practice | `sds-database/SKILL.md` — the codes a database failure takes stay normative in `sds-logging/references/code-prefixes.md`, and the test-database guard in `sds-testing/SKILL.md` |
 
 When two disagree, the normative one is right and the other gets corrected.
@@ -147,8 +153,9 @@ in CI on every push and pull request, and locally when you run it.
     `project-kit/template/.claude/settings.json` equals `v{plugin version}`,
     and so does `KIT_REF` in each git provider's CI file,
     `project-kit/ci/github/.github/workflows/sds.yml` and
-    `project-kit/ci/gitlab/.gitlab-ci.yml`, whose `KIT_REPOSITORY` is the
-    repository the settings name. The template itself carries no CI file of
+    `project-kit/ci/gitlab/.gitlab-ci.yml`, and in
+    `project-kit/ci/other/sds-checks.sh`, which any other provider's pipeline
+    calls. Their `KIT_REPOSITORY` is the repository the settings name. The template itself carries no CI file of
     any provider, and the plugin is enabled. Each provider's CI file runs every
     check of the kit: `commit_msg.py`, `check_tests.py`, `check_project.py` and
     `check_release_note.py`. A release bumps every pin in the
@@ -218,8 +225,10 @@ imperative present tense, no capitalised first letter, no trailing period, and
 the mandatory `Change-Id:` footer trailer.
 
 Mint the identifier with `sds-commit`'s `scripts/mint_change_id.py`, which
-writes `sds-<UTC timestamp>-<4+ random chars>`, e.g.
-`sds-20261002T131500Z-4c1e`. The software id is `sds`, the plugin that gets versioned and released, and it is stored in
+writes `sds-<UTC+03:00 timestamp>-<4+ random chars>`, e.g.
+`sds-20261228T001500-4c1e`: `.sds/time-zone` holds `+03:00`. Identifiers minted
+before that file existed carry a UTC timestamp ending in `Z`, and stay valid.
+The software id is `sds`, the plugin that gets versioned and released, and it is stored in
 `.sds/software-id` like any project's, per
 `sds-logging/references/log-record.md`. The root commit, which GitHub made,
 predates the trailer and does not carry one.

@@ -1,11 +1,11 @@
 ---
 name: sds-testing
-description: Testing practice. Use before writing or changing behaviour in a service — a feature, a bug fix, an endpoint, a log statement, an auth check — to follow the project's recorded test order, tests first or implementation first, to see every test fail for the missing behaviour, and to find the contract test a shared convention requires; and when writing, changing, running or reviewing tests — acceptance tests written ahead of the code and blind to it, each citing the acceptance criteria it proves, cases derived from the specification, the lowest tier that can prove a claim, outcome assertions, fixtures and fakes, known defects, and running database and browser suites safely.
+description: Testing practice, for a project in any language. Use before writing or changing behaviour — a feature, a bug fix, an endpoint, a command, an exported function, a log statement, an auth check — to follow the project's recorded test order, tests first or implementation first, to see every test fail for the missing behaviour, and to find the contract test a shared convention requires; and when writing, changing, running or reviewing tests — acceptance tests written ahead of the code and blind to it, each citing the acceptance criteria it proves, cases derived from the specification, the lowest tier that can prove a claim, outcome assertions, fixtures and fakes, known defects, and running database and browser suites safely.
 ---
 
 # Testing
 
-Every behaviour a service gains or changes is covered by a test that
+Every behaviour a project gains or changes is covered by a test that
 has been seen failing for the missing behaviour. Whether the test or the code
 comes first is the project's choice, per **The order**. The shared conventions
 make tests unusually direct: nearly every rule in the other `sds-*` skills is
@@ -21,7 +21,9 @@ test, because it is trusted.
 The keywords MUST, SHOULD and MAY are used as in RFC 2119.
 
 - `references/contract-tests.md` — the cases a service's tests MUST contain for
-  each convention it implements, each citing the document normative for it.
+  each convention it implements, each citing the document normative for it. For
+  a project of another kind, those of the skills **The kind** in
+  `sds-project/SKILL.md` gives it.
 - `references/writing-tests.md` — general test-quality principles, ranked
   below this skill per **Test quality reference**.
 - `${CLAUDE_SKILL_DIR}/scripts/scan_tests.py` — finds the tests that cannot
@@ -248,7 +250,10 @@ each of its criteria has an acceptance test that passes.
 
 - **Titles are the developers' view of the test.** Each starts with the ids of
   the criteria it covers, then names the rule:
-  `WID-30.AC6: a return needs a reason`. It never carries the inputs, the
+  `WID-30.AC6: a return needs a reason`. Where a test is a function and has no
+  other title, its name does the same, with `_` for the marks a name cannot hold:
+  `TestWID_30_AC6_a_return_needs_a_reason`, or `wid_30_ac6_…` where names are
+  lower case. A title never carries the inputs, the
   expected values or the steps: the criterion holds the detail, and the
   developer reads it there. A developer who reads only the title, its
   criteria and the kind of failure must know which rule failed.
@@ -286,8 +291,9 @@ each of its criteria has an acceptance test that passes.
 
 Under tests first, **The cycle** still holds, adapted. Before implementation
 the developers build a
-skeleton of the contract: exports that throw a not-implemented error, routes
-that answer `SYS-5000` (500), components that render a stub. Each new test
+skeleton of the contract: functions that fail with a not-implemented error,
+routes that answer `SYS-5000` (500), commands that exit non-zero saying so,
+components that render a stub. Each new test
 runs against it and must fail with the rule's own signal: the not-implemented
 error, a 500 `SYS-5000` (never a 501, which no SDS code maps to), or the
 element not found. A type error, a missing module or a setup failure is a gap
@@ -380,6 +386,10 @@ the contract, never from running the code and copying what it did:
 An expectation copied from the code's output tests only that the code does
 what it does. The case to write is in `references/contract-tests.md`.
 
+What a project of another kind promises has its source in the specification: a
+command's exit status and output, a library's exported names and the errors they
+raise, a file format's bytes.
+
 A value the specifications class as empirical — a timeout, a breaker
 threshold, the 60 seconds before `DB-5501` is `FATAL` — is asserted as the
 app's configured value, read from where the app configures it, because an app
@@ -415,8 +425,8 @@ MAY override it and record that it has.
 | Success | The record is created and returned |
 | Validation | Each field empty, too long, the wrong type, on each boundary; an unknown key under a strict schema |
 | Unauthenticated | No session or credential |
-| Unauthorised | Another user's record; a missing permission |
-| Not found | An id that does not exist, and one that does not parse |
+| Unauthorised | A missing permission; a change to a record only its owner may change |
+| Not found | An id that does not exist, one that does not parse, and another user's record |
 | Conflict | A duplicate; a stale version |
 | State | Every transition the state machine forbids, not only the allowed ones |
 | Concurrency | Two writers at once, where the rule depends on a read |
@@ -450,7 +460,8 @@ parameter, and the client error endpoint's refusals: 403 `PERM-4153` from
 another site and 400 `VAL-4006` for a route the app does not serve. A report
 from the app's own page is accepted: pass `--client-route` when the app
 serves no page at `/`, and `--origin` when its pages are served from another
-origin than `--base-url`, as behind a proxy. It exits 0 when every check
+origin than `--base-url`, as behind a proxy, and `--no-operator` in place of a token
+when the project's identity provider is `none`. It exits 0 when every check
 passed, 1 when one failed, and 2 when one was not run: the packages are
 missing, the service cannot be reached, no operator token was given, or the
 client error endpoint's rate limit refused a check. Report a 2 as not run,
@@ -475,7 +486,10 @@ cannot be forgotten:
 
 1. Mark it expected to fail, strictly, so it fails the suite the moment it
    starts to pass: `it.failing` in Jest, `test.fails` in Vitest, `test.fail()`
-   in Playwright, `pytest.mark.xfail(strict=True)`. Its title states the rule;
+   in Playwright, `pytest.mark.xfail(strict=True)`, `XCTExpectFailure` or
+   `withKnownIssue` in Swift. Where the runner has no such mark, as Go's and
+   JUnit's do not, the test asserts through one shared helper that passes while
+   the assertion fails and fails once it holds. Its title states the rule;
    its comment cites the source, and the defect once it has been recorded.
 2. Put a plain precondition test beside it, proving the setup reaches the
    rule: the form renders, the record exists, the request gets as far as the
@@ -510,10 +524,12 @@ flaky, slow or hard to set up. That would hide a test; this records a defect.
   the rows in the database, not through a call count.
 - **At a boundary, what crossed it is the outcome.** For a form, assert what
   reached the server action; for an outbound call, what was sent.
-- **Assert the specific error:** its code or class. A bare `toThrow()` also
-  passes on a typo in the setup.
+- **Assert the specific error:** its code or class. An assertion that something, anything, was
+  thrown also passes on a typo in the setup.
 
 ### Type safety
+
+Where the language checks types:
 
 - **No escape hatch from the type checker** to get a fixture through. The
   compiler checking the tests is part of what they prove.
@@ -540,6 +556,9 @@ flaky, slow or hard to set up. That would hide a test; this records a defect.
 
 ### UI
 
+For a browser. A desktop, mobile or terminal interface holds to the same rules
+through its own toolkit's roles, labels and announcements.
+
 - **Query by role and accessible name.** A query by test id or CSS
   class passes on an element no user can find.
 - **Take labels from the dictionaries**, never from string literals, so a copy
@@ -554,12 +573,20 @@ flaky, slow or hard to set up. That would hide a test; this records a defect.
   forms rules place it, and after a dialog closes.
 - **Cover each locale** where the change affects copy or formatting.
 
+### Command line
+
+- **Run the program as its user does**, as a process with arguments, standard
+  input and an environment of the test's own, and in a folder of its own.
+- **Assert the exit status, standard output and standard error apart.** A message
+  on the wrong stream breaks whoever pipes the output.
+- **A usage error** names the argument, and changes nothing.
+
 ### Server boundary
 
 - **No credential:** the status and error code the authentication standard
   names.
-- **Another user's record:** the rejection the standard names, with nothing
-  about the record in the body.
+- **Another user's record:** not found, exactly as for an id no record has, per
+  `sds-auth/SKILL.md`.
 - **A malformed body:** a validation error. **An id that does not parse:** not
   found, as for an id that does not exist.
 - **The response carries only its DTO's fields:** no internal ids, paths,
@@ -568,7 +595,7 @@ flaky, slow or hard to set up. That would hide a test; this records a defect.
 ### Never
 
 - Whole-tree snapshots. Once accepted, they pass on anything.
-- `.only` or `.skip` in committed code. A known defect is marked expected to
+- A focused or skipped test in committed code. A known defect is marked expected to
   fail instead (**Known defects**).
 - **Weakening a test to get it green** (**Keeping the suite honest**). If an
   existing test contradicts its source, report it.
@@ -586,7 +613,7 @@ code exists, prove each new or changed test, in either order:
    branch's result. Change nothing else, and never the test.
 3. **Run the test there.** It must go red on the rule's own assertion, not a
    setup error, a missing mock or a type error.
-   The project kit's `test:prove` does this for a developer: `new` makes the
+   The project kit's `/.claude/roles/prove.py` does this for a developer: `new` makes the
    copy without the files their role does not see, `run` runs their tests in
    it, and `remove` deletes it.
 4. **Delete the copy**, and report the rule broken and the failure seen.
@@ -625,9 +652,10 @@ without an assertion, asserting only on a literal, or asserting only in a
 python ${CLAUDE_SKILL_DIR}/scripts/scan_tests.py tests e2e
 ```
 
-It reads JavaScript, TypeScript and Python, and exits 0 when it reports none, 1 when it
-reports one, and 2 when it found no test it can read. A clean scan is not
-proof.
+It reads JavaScript, TypeScript, Python, Go, Java, Kotlin, C#, Rust, Swift and
+PHP, and exits 0 when it reports none, 1 when it reports one, and 2 when it found
+no test it can read. In any other language the review looks for the same four. A
+clean scan is not proof.
 
 ## Keeping the suite honest
 
@@ -661,12 +689,16 @@ Run in this order, using the project's own scripts, and run the acceptance
 tiers through the results-only interface. Get your own tests green at one level
 before moving to the next:
 
-1. the typecheck, for app code and for test code, after any type generation
-   the project needs;
+1. the typecheck or the compiler, where the language has one, for app code and
+   for test code, after any code generation the project needs;
 2. the linter, on the test paths;
 3. unit and component tests;
 4. integration tests;
 5. end-to-end tests.
+
+A tier the project does not have is left out, and is not reported as not run. A
+program that has to run on several systems runs its suites on each, per **The
+stack** in `sds-project/SKILL.md`, and a system nobody ran them on is named.
 
 ## Test databases
 
@@ -725,6 +757,8 @@ tests first, the acceptance tests on their own unit's branch, per
 |--------------------------|-------------------|
 | Time — a startup budget, a sustained exhaustion, a token's `exp` | Injecting the clock and advancing it |
 | Another service being down, slow or wrong | Faking that service at the client boundary |
+| A device, a sensor or the operating system | Faking the one interface the code reaches it through, and running the same cases on the real one where a person can |
+| Randomness | Injecting the generator, seeded |
 | The identity provider | Signing test tokens with a key the verifier is configured to trust in tests |
 | What is logged | Capturing the records the logging binding emits, and asserting on them |
 
@@ -747,7 +781,7 @@ works in production lets anyone mint an identity.
   went red with its rule broken, and the report names the rule. Each acceptance
   test is handed to the reviewer as not proven yet.
 - `scripts/scan_tests.py` reports nothing on the test paths.
-- The diff has no type escape hatch, `.only`, `.skip` or whole-tree snapshot,
+- The diff has no type escape hatch, focused or skipped test, or whole-tree snapshot,
   and no existing test has been weakened.
 - Every known defect has an expected-to-fail test, a precondition test beside
   it, and a line in the report.

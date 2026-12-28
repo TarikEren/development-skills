@@ -19,11 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "sds"
                        / "skills" / "sds-commit" / "scripts"))
 
 from mint_change_id import (  # noqa: E402 - the path above has to be set first
-    CHANGE_ID, ID_FILE, SOFTWARE_ID, SOFTWARE_ID_MAX, Attribution, attribute,
+    CHANGE_ID, ID_FILE, LOCKFILES, ROOT_BUILD_DIRS, ROOT_BUILD_FILES, SOFTWARE_ID,
+    SOFTWARE_ID_MAX, Attribution, attribute,
     attribution, main, mint, needed_files, parse_id, repo_root, software_id, time_zone,
     unit_dirs)
 
-__all__ = ["CHANGE_ID", "ID_FILE", "SOFTWARE_ID", "SOFTWARE_ID_MAX",
+__all__ = ["CHANGE_ID", "ID_FILE", "LOCKFILES", "ROOT_BUILD_DIRS", "ROOT_BUILD_FILES",
+           "SOFTWARE_ID", "SOFTWARE_ID_MAX",
            "Attribution", "attribute", "attribution", "main", "mint", "needed_files",
            "parse_id", "repo_root", "software_id", "time_zone", "unit_dirs"]
 

@@ -69,6 +69,33 @@ MONOREPO = {
 
 ALL_UNITS = ("email-service", "inventory", "shared-sdk")
 
+# A monorepo without pnpm: a web app and a Rust tool beside a shared library that is
+# a unit of its own, each unit listing what it is built from outside its directory.
+LISTED_MONOREPO = {
+    ".sds/software-id": "example-apps\n",
+    "package.json": json.dumps({"name": "example-apps", "workspaces": ["apps/*", "libs/*"]}),
+    "package-lock.json": "{}",
+    "Cargo.toml": "[workspace]\n",
+    "Cargo.lock": "version = 4\n",
+    "README.md": "x",
+    "apps/web/.sds/software-id": "web\n",
+    "apps/web/.sds/depends-on": "# what the site imports\nlibs/ui/\n./libs/sdk/core  \n\n",
+    "apps/web/package.json": "{}",
+    "apps/web/index.js": "x",
+    "apps/tool/.sds/software-id": "tool\n",
+    "apps/tool/.sds/depends-on": "schemas/widget.json\n",
+    "apps/tool/Cargo.toml": "[package]\n",
+    "apps/tool/src/main.rs": "x",
+    "libs/sdk/.sds/software-id": "sdk\n",
+    "libs/sdk/.sds/depends-on": "schemas\n",
+    "libs/sdk/core/index.js": "x",
+    "libs/sdk/docs/guide.md": "x",
+    "libs/ui/index.js": "x",
+    "libs/unused/index.js": "x",
+    "schemas/widget.json": "{}",
+    "schemas/order.json": "{}",
+}
+
 
 class RepositoryTest(unittest.TestCase):
     """A repository isolated from any git configuration on the machine."""
@@ -113,3 +140,13 @@ class MonorepoTest(RepositoryTest):
         super().setUp()
         self.initial = self.commit("chore: create example-apps\n\n"
                                    "Change-Id: example-apps-20261008T100000-aaaa\n", MONOREPO)
+
+
+class ListedMonorepoTest(RepositoryTest):
+    """A repository whose first commit is the LISTED_MONOREPO tree."""
+
+    def setUp(self):
+        super().setUp()
+        self.initial = self.commit("chore: create example-apps\n\n"
+                                   "Change-Id: example-apps-20261008T100000-aaaa\n",
+                                   LISTED_MONOREPO)

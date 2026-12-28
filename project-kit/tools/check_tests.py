@@ -12,7 +12,7 @@ the branch since it left main. Other types are not checked: a refactor keeps
 its tests green rather than adding one, and a docs commit has nothing to test.
 
 Deleting or moving a test adds nothing, and neither does a comment, whitespace,
-or a JavaScript, TypeScript or Python test that sds-testing's scan_tests.py finds
+or a test that sds-testing's scan_tests.py, in a language it reads, finds
 skipped, expected to fail, or without a real assertion. Whether what was added
 does prove the behaviour is the review's to say: this check cannot.
 
@@ -47,19 +47,26 @@ from units import predates_monorepo
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "plugins" / "sds"
                        / "skills" / "sds-testing" / "scripts"))
 
-from scan_tests import substance  # noqa: E402 - the path above has to be set first
+from scan_tests import INLINE, substance  # noqa: E402 - the path above has to be set first
 
 PATTERNS_FILE = Path(".sds") / "test-paths"
 # Directories that hold tests, and the file names test runners look for, per
 # language. Deliberately not *.test.* or *.spec.*, which also match
 # configuration such as appsettings.test.json or openapi.spec.yaml.
 DEFAULT_PATTERNS: tuple[str, ...] = (
-    "test/*", "tests/*", "__tests__/*", "spec/*",
-    "test_*.py", "*_test.py", "*_test.go", "*_spec.rb",
-    "*.test.ts", "*.test.tsx", "*.test.js", "*.test.jsx",
-    "*.spec.ts", "*.spec.tsx", "*.spec.js", "*.spec.jsx",
-    "*Test.java", "*Tests.java", "*IT.java", "*Test.kt", "*Tests.kt",
-    "*Test.cs", "*Tests.cs",
+    "test/*", "tests/*", "Tests/*", "__tests__/*", "spec/*", "androidTest/*",
+    "androidUnitTest/*", "commonTest/*", "integration_test/*", "*.Test/*", "*.Tests/*",
+    "test_*.py", "*_test.py", "conftest.py", "*_test.go", "*_spec.rb", "*_test.rb",
+    *(f"*.{kind}.{suffix}" for kind in ("test", "spec")
+      for suffix in ("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs")),
+    *(f"*{ending}.{suffix}" for suffix in ("java", "kt", "scala", "groovy", "cs", "fs", "vb",
+                                           "swift", "php", "m", "mm")
+      for ending in ("Test", "Tests", "Spec")),
+    "*IT.java", "*IT.kt",
+    *(f"*_test.{suffix}" for suffix in ("c", "cc", "cpp", "cxx", "rs", "dart", "ex", "exs",
+                                        "zig", "clj", "cljs", "jl", "hs", "ml", "nim", "sh")),
+    *(f"test_*.{suffix}" for suffix in ("c", "cc", "cpp", "sh", "jl")),
+    "*Spec.hs", "*_spec.lua", "*_SUITE.erl", "test-*.R", "*.t", "*.bats", "*.Tests.ps1",
 )
 
 
@@ -110,8 +117,14 @@ def changes(root: Path, sha: str) -> list[tuple[str | None, str | None]]:
     return found
 
 
-def adds_proof(root: Path, sha: str, before: str | None, after: str) -> bool:
-    """Whether a commit adds to a test file a line that can prove something."""
+def is_inline(path: str) -> bool:
+    """Whether a file's language keeps its unit tests inside the product's own files."""
+    return Path(path).suffix.lower() in INLINE
+
+
+def adds_proof(root: Path, sha: str, before: str | None, after: str, inline: bool) -> bool:
+    """Whether a commit adds to a test file, or to the tests inside a product file, a
+    line that can prove something."""
     def content(revision: str, path: str) -> bytes:
         return subprocess.run(["git", "cat-file", "blob", f"{revision}:{path}"], cwd=root,
                               capture_output=True, check=True).stdout
@@ -120,14 +133,15 @@ def adds_proof(root: Path, sha: str, before: str | None, after: str) -> bool:
     old = content(f"{sha}^", before) if before else b""
     if b"\0" in new:
         return new != old  # a binary fixture
-    lines = [Counter(substance(path or after, text.decode("utf-8", "replace")))
+    lines = [Counter(substance(path or after, text.decode("utf-8", "replace"), inline))
              for path, text in ((after, new), (before, old))]
     return bool(lines[0] - lines[1])
 
 
 def proves(root: Path, sha: str, changed, patterns) -> bool:
     """Whether a commit adds to a test path something that can prove a behaviour."""
-    return any(after and is_test(after, patterns) and adds_proof(root, sha, before, after)
+    return any(after and (is_test(after, patterns) or is_inline(after))
+               and adds_proof(root, sha, before, after, not is_test(after, patterns))
                for before, after in changed)
 
 

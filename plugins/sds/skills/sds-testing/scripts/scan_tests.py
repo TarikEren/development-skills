@@ -20,6 +20,9 @@ unittest take them. It reports each one that:
 - asserts only on literals, as expect(true).toBe(true) and assert True do;
 - is focused with .only, which keeps every other test from running.
 
+Go, Java, Kotlin, C#, Rust, Swift and PHP tests are read too, by scan_languages.py
+beside this file, which says what counts there.
+
 A test marked expected to fail is a known defect, and is not reported. A test
 whose body is a function defined elsewhere is not judged. A Python test's title
 is its docstring, or its name when it has none.
@@ -43,15 +46,24 @@ import unittest
 from pathlib import Path
 from typing import NamedTuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sds-project" / "scripts"))
+sys.path[:0] = [str(Path(__file__).resolve().parent),
+                str(Path(__file__).resolve().parents[2] / "sds-project" / "scripts")]
 
 from check_comments import (  # noqa: E402 - the path above has to be set first
-    C_LIKE, NAMES, SKIPPED_DIRS, SUFFIXES, Syntax)
+    C_LIKE, NAMES, SKIPPED_DIRS, SUFFIXES, Syntax, character_end, comment_marker)
 
+# The languages whose tests carry a title of their own, for check_specs.py to read.
 READABLE = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"}
+# Those scan_languages.py reads, whose tests are functions with braces.
+SCANNED = READABLE | {".go", ".java", ".kt", ".cs", ".rs", ".swift", ".php"}
+# The languages that put a unit test inside the product file it tests.
+INLINE = {".rs"}
 # A project's own helper may act on the literals it is given; unittest's own only compare them.
 UNITTEST_ASSERTIONS = {name for name in dir(unittest.TestCase) if name.startswith("assert")}
 PYTEST_ASSERTIONS = {"pytest.raises", "pytest.warns", "pytest.deprecated_call", "pytest.fail"}
+SKIPPED = "is skipped"
+NO_ASSERTION = "has no assertion"
+ONLY_LITERALS = "asserts only on a literal"
 EXPECTED_TO_FAIL = "is expected to fail"
 CALL = re.compile(r"(?<![\w.$])(it|test|describe|suite|xit|xtest|xdescribe|fit|fdescribe)"
                   r"(?=\s*[.(`])")
@@ -111,12 +123,12 @@ def blank(text: str, syntax: Syntax = C_LIKE) -> tuple[str, str]:
         while i < len(text) and not text.startswith(quote, i):
             if text[i] == "\n" and len(quote) == 1 and quote != "`":
                 break
-            if quote == "`" and text.startswith("${", i):
+            if quote == "`" and syntax is C_LIKE and text.startswith("${", i):
                 clear(i, i + 2, code)
                 i = read(i + 2, nested=True)
                 clear(i - 1, i, code)
                 continue
-            step = 2 if text[i] == "\\" else 1
+            step = 2 if text[i] == "\\" and quote != syntax.raw else 1
             clear(i, min(i + step, len(text)), code)
             i += step
         return min(i + len(quote), len(text))
@@ -131,12 +143,16 @@ def blank(text: str, syntax: Syntax = C_LIKE) -> tuple[str, str]:
                 clear(i, end, bare, code)
                 i = end
                 continue
-            marker = next((m for m in syntax.line if text.startswith(m, i)), None)
-            if marker and not (syntax.hash_needs_space and i and not text[i - 1].isspace()):
+            if comment_marker(text, i, syntax):
                 end = text.find("\n", i)
                 end = len(text) if end < 0 else end
                 clear(i, end, bare, code)
                 i = end
+                continue
+            character = character_end(text, i, syntax)
+            if character:
+                clear(i + 1, character - 1, code)
+                i = character
                 continue
             quote = next((q for q in syntax.quotes if text.startswith(q, i)), None)
             if quote:
@@ -186,8 +202,9 @@ def skip_arguments(code: str, position: int) -> int | None:
     return closing(code, position) if code.startswith("(", position) else None
 
 
-def only_in_catch(code: str) -> bool:
-    """Whether each assertion waits for something to be thrown, and nothing says it must be."""
+def only_in_catch(code: str, assertions: list[int]) -> bool:
+    """Whether each assertion, by its position, waits for something to be thrown, and
+    nothing says it must be."""
     if MUST_ASSERT.search(code):
         return False
     waiting = []
@@ -199,22 +216,21 @@ def only_in_catch(code: str) -> bool:
     if not MUST_THROW.search(code):
         waiting += [(match.end(), closing(code, match.end()) or match.end())
                     for match in CAUGHT.finditer(code)]
-    return all(any(start <= found.start() < end for start, end in waiting)
-               for found in ASSERTION.finditer(code))
+    return all(any(start <= found < end for start, end in waiting) for found in assertions)
 
 
 def judge(code: str, modifiers: set[str], in_skipped: bool) -> str | None:
     """Why a test proves nothing, from its call's code; None when nothing shows it."""
     in_body = set(IN_BODY.findall(code))
     if in_skipped or (modifiers | in_body) & SKIPS:
-        return "is skipped"
+        return SKIPPED
     if FUNCTION.search(code):
-        assertions = len(ASSERTION.findall(code))
+        assertions = [found.start() for found in ASSERTION.finditer(code)]
         if not assertions:
-            return "has no assertion"
-        if len(LITERAL.findall(code)) == assertions:
-            return "asserts only on a literal"
-        if only_in_catch(code):
+            return NO_ASSERTION
+        if len(LITERAL.findall(code)) == len(assertions):
+            return ONLY_LITERALS
+        if only_in_catch(code, assertions):
             return IN_CATCH
     return EXPECTED_TO_FAIL if (modifiers | in_body) & FAILS else None
 
@@ -270,12 +286,12 @@ def judge_python(function: ast.AST, marks: list[ast.AST], helpers: set[str]) -> 
     statements = {called(statement.value).rsplit(".", 1)[-1] for statement in function.body
                   if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)}
     if "skip" in names or statements & {"skip", "skipTest"}:
-        return "is skipped"
+        return SKIPPED
     assertions = python_assertions(function, helpers)
     if not assertions:
-        return "has no assertion"
+        return NO_ASSERTION
     if all(assertions):
-        return "asserts only on a literal"
+        return ONLY_LITERALS
     if only_in_except(function, helpers, len(assertions)):
         return IN_CATCH
     return EXPECTED_TO_FAIL if names & {"xfail", "expectedFailure"} else None
@@ -323,10 +339,16 @@ def read_python_tests(text: str, path: str) -> list[Test]:
 
 
 def read_tests(text: str, path: str = "") -> list[Test]:
-    """Every test of a source, in the language its path names: Python, or else
-    each it() and test() call of JavaScript or TypeScript."""
-    if path.endswith(".py"):
+    """Every test of a source, in the language its path names; without a path, each
+    it() and test() call of JavaScript or TypeScript."""
+    suffix = Path(path).suffix.lower()
+    if suffix == ".py":
         return read_python_tests(text, path)
+    if suffix in SCANNED - READABLE:
+        from scan_languages import read_language_tests  # it reads this module in turn
+        return read_language_tests(text, path)
+    if path and suffix not in READABLE:
+        return []
     bare, code = blank(text)
     tests: list[Test] = []
     skipped: list[tuple[int, int]] = []
@@ -357,7 +379,7 @@ def read_tests(text: str, path: str = "") -> list[Test]:
             tests.append(Test(bare[opening.end() + 1:title_end],
                               text.count("\n", 0, match.start()) + 1, match.start(),
                               opening.end(), "only" in modifiers,
-                              "is skipped" if modifiers & SKIPS else None))
+                              SKIPPED if modifiers & SKIPS else None))
             continue
         inside = any(start <= match.start() < stop for start, stop in skipped)
         tests.append(Test(bare[opening.end() + 1:title_end],
@@ -367,12 +389,19 @@ def read_tests(text: str, path: str = "") -> list[Test]:
     return tests
 
 
-def substance(path: str, text: str) -> list[str]:
+def substance(path: str, text: str, inline: bool = False) -> list[str]:
     """A test file's lines that can prove something, each without its indentation:
-    its comments left out and, where its tests can be read, the ones that prove nothing."""
+    its comments left out and, where its tests can be read, the ones that prove nothing.
+    With inline, only the tests a product file holds beside its code, if one proves."""
     syntax = syntax_of(path)
     bare = blank(text, syntax)[0] if syntax else text
-    if Path(path).suffix.lower() in READABLE:
+    if inline:
+        if all(test.why for test in read_tests(text, path)):
+            return []
+        from scan_languages import only_tests
+        kept = only_tests(text, path)
+        bare = "".join(a if b != " " else " " for a, b in zip(bare, kept))
+    if Path(path).suffix.lower() in SCANNED:
         for test in read_tests(text, path):
             if test.why:
                 bare = (bare[:test.start] + re.sub(r"[^\n]", " ", bare[test.start:test.end])
@@ -386,7 +415,7 @@ def source_files(paths: list[Path]) -> list[Path]:
         found += [path] if path.is_file() else sorted(
             p for p in path.rglob("*")
             if p.is_file() and not SKIPPED_DIRS & set(p.relative_to(path).parts))
-    return [path for path in found if path.suffix.lower() in READABLE]
+    return [path for path in found if path.suffix.lower() in SCANNED]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -412,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
                 reported += 1
                 print(f"{path}:{test.line}: \"{test.title}\" {' and '.join(reasons)}")
     if not count:
-        print("NOT RUN - the paths hold no JavaScript, TypeScript or Python test")
+        print("NOT RUN - the paths hold no test in a language this reads")
         return 2
     print(f"{'FAIL' if reported else 'OK'} - {reported} of {count} tests cannot prove anything "
           "as written")

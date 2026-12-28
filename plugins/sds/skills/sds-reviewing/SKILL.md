@@ -22,7 +22,8 @@ Where the review record goes is in **Documents** in `sds-project/SKILL.md`.
 The project's own conventions name what this skill leaves open: the record's
 severity scale, how findings are cited, and what a review covers by default.
 The record's own README wins over Part B for that record. This skill, as every
-`sds-*` skill does, outranks the project's conventions where they disagree.
+`sds-*` skill does, outranks the project's conventions where they disagree, per **Which rule wins**
+in `sds-project/SKILL.md`.
 
 The keywords MUST, SHOULD and MAY are used as in RFC 2119.
 
@@ -49,8 +50,9 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
    conventions, `sds-database/SKILL.md` and `sds-testing/SKILL.md`. Their rules
    are what the review holds the code to.
 4. **The other `sds-*` skills**: API design, authentication,
-   logging, configuration, testing, commits and CI. They are required; if one
-   cannot be loaded, say so in the report.
+   logging, configuration, testing, commits and CI, those that apply to the
+   project's kind, per **The kind** in `sds-project/SKILL.md`. They are required;
+   if one cannot be loaded, say so in the report.
 
 # Part A — Reviewing a change
 
@@ -64,7 +66,7 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
   its role writes its own folder of the record and such a copy, and nothing else.
   A project without the hook has only this instruction, and the report says so.
 - **You review the whole diff**, the source code and the tests alike.
-- **The author's account is a claim.** "tsc passes", "added tests",
+- **The author's account is a claim.** "the build passes", "added tests",
   "authorised in the service": check each one.
 - **Every finding is one you can defend.** A review with ten findings of which
   three are wrong costs more than one with seven that hold.
@@ -95,7 +97,7 @@ someone who reads nothing else:
 
 | Reviewer | Reviews |
 |---|---|
-| The code reviewer | Application code: pages, components, styles, dictionaries, endpoints, services, validation, configuration, and the tests of all of these |
+| The code reviewer | Application code: all of the product but its data changes, whatever it is made of, such as screens, endpoints, commands, exported functions, services, validation and configuration, with its build and delivery files, and the tests of all of these |
 | The database reviewer | Data changes: the schema (DDL or ORM schema), migrations, seeds, database objects (triggers, views, functions), raw SQL, the query semantics of repositories, transaction boundaries, and the integration tests covering them |
 
 A repository sits on the line: the code reviewer reviews its layering and
@@ -109,14 +111,17 @@ report, naming the reviewer, rather than reviewing them lightly.
 |---|---|
 | Pages, layouts, components, styles, dictionaries | The stack's UI skill |
 | Endpoints, services, repositories, validation schemas, configuration | The stack's server skill |
+| Any other code: commands, exported functions, jobs, device code | The stack's code skill |
 | The database schema, migrations, seeds, database objects, raw SQL, queries and transactions | `sds-database` |
 | Tests, or a change that needs them | `sds-testing` |
-| Endpoints and outbound calls; credentials and rejection codes; log lines and error codes; configuration; tests; commit messages; migrations and releases | The `sds-*` skills, which are required and outrank everything else in this table. If one cannot be loaded, say so in the report |
-| Everything | The project's own conventions, which override its own skills; and the requirements, spec sections or decisions the code cites. A change that contradicts its own citation is a finding |
+| Endpoints and outbound calls; credentials and rejection codes; log lines and error codes; configuration; tests; commit messages; migrations and releases | The `sds-*` skills, those that apply to the project's kind, which are required and outrank everything else in this table. If one cannot be loaded, say so in the report |
+| Everything | The project's own conventions; and the requirements, spec sections or decisions the code cites. A change that contradicts its own citation is a finding |
 
 ## 4. Review in priority order
 
-Take one pass per concern, in this order.
+Take one pass per concern, in this order. A pass over something the project does
+not have, such as a screen, is skipped, and the report says so in one line. The
+points under each pass are where to look first, not all there is.
 
 1. **Security.** The server and UI skills' security sections.
    - authentication, and authorisation of the specific record, inside every
@@ -124,15 +129,31 @@ Take one pass per concern, in this order.
    - input validated at every boundary;
    - DTO outputs, and narrow client props;
    - no SQL built from strings, and no secrets in client code or logs;
-   - uploads, origin checks, rate limits.
+   - uploads, origin checks, rate limits;
+   - no command line, path, query, template or markup built from input without
+     the escaping or the argument list its language gives;
+   - nothing untrusted deserialised into code or objects;
+   - where the language does not manage memory: bounds, lifetimes, integer
+     overflow, and every unsafe block's reason;
+   - a new dependency: that it is the one meant, maintained, and locked.
 2. **Correctness.**
    - logic and edge cases: empty, missing, duplicate, boundary values;
    - error paths;
    - read-check-write races and transaction boundaries;
    - state machines;
    - cache revalidation after a mutation;
+   - files, handles, locks and connections released on every path, the failing
+     ones included;
+   - shared state reached from more than one thread, task or process;
+   - paths, line endings, encodings, locales and time zones on every system the
+     project supports;
+   - for a command, its exit status, and what goes to standard output and to
+     standard error; for exported code, whether a caller of the last release still
+     builds and behaves the same, per **Breaking changes** in
+     `sds-commit/references/release-notes.md`;
    - dictionary keys in every language.
-3. **Type safety.** Both code skills' type-safety sections:
+3. **Type safety**, where the language checks types. The code skills' type-safety
+   sections:
    - escape hatches from the type checker;
    - unvalidated boundaries;
    - types written by hand that can drift from their schema or ORM.
@@ -151,7 +172,7 @@ Take one pass per concern, in this order.
    - Does each new or changed test go red when its rule is broken? Prove it,
      per **Proving the tests** below.
    - Does each expected-to-fail test have a precondition test beside it?
-6. **UI conventions.** The UI skill's colour, component, copy, component-kind
+6. **UI conventions**, where the change has a screen. The UI skill's colour, component, copy, component-kind
    and page-structure sections.
    - palette and tokens (run the skill's grep);
    - contrast pairings: list the new ones for the caller to measure;
@@ -232,8 +253,9 @@ The passes, in order:
    them pass from the contract alone.
 4. **Red for the right reason.** Run the tests through the results-only
    interface against the skeleton: each new test fails with the
-   not-implemented error (`SYS-5000`, 500) or the element not found, and none
-   fails on a type error, a missing module or its setup.
+   not-implemented answer the contract gives, per **The contract by kind** in
+   `sds-planning/SKILL.md`, or the element not found, and none fails on a type
+   error, a missing module or its setup.
 5. **What the developers will see.** A developer who sees only a title and the
    kind of failure can tell which rule failed, and no title gives away an input
    or an expected value.
@@ -251,7 +273,7 @@ per **A test that cannot fail proves nothing** in `sds-testing/SKILL.md`:
 2. **Break the rule in a throwaway copy**, for each acceptance test that
    is new or whose proof is stale, per **Which tests to prove** in
    `references/diff-reviews.md`: the test, its criterion or the code behind its
-   rule changed since. The project kit's `test:prove:reviewer` makes the copy,
+   rule changed since. The project kit's `/.claude/roles/prove.py` makes the copy,
    runs the tests in it and removes it; edit its files by their paths there. An unchanged test with a standing proof is not reviewed
    again. Do the same for every other new or changed test of a security,
    data-integrity or money rule. For the rest, check the rule and the failure
@@ -533,8 +555,7 @@ For each review, update:
 - **The review log:** one row.
 - **Status at a glance:** a row for each new finding, linked to its heading,
   and the rows of earlier findings the review changed. Anchors follow the
-  git provider's slug rules, per `sds-ci/references/github.md` or
-  `sds-ci/references/gitlab.md`.
+  git provider's slug rules, per its page under `sds-ci/references/`.
 - **Coverage:** what was reviewed, and how.
 - **Questions:** new ones as `Open`. When the author answers, the status
   becomes `Answered (review <review>):` and the decision.

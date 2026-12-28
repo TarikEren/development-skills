@@ -1,13 +1,16 @@
 """Minting a change identifier, through the kit's wrapper of the skill's script."""
 import io
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from change_id import CHANGE_ID, Attribution, attribution, main, mint, software_id, time_zone
-from tests.repository import ALL_UNITS, MonorepoTest, RepositoryTest, package
+from change_id import (CHANGE_ID, LOCKFILES, ROOT_BUILD_DIRS, ROOT_BUILD_FILES, Attribution,
+                       attribution, main, mint, software_id, time_zone)
+from tests.repository import (ALL_UNITS, ListedMonorepoTest, MonorepoTest, RepositoryTest,
+                              package)
 
 
 class MintTest(unittest.TestCase):
@@ -105,8 +108,8 @@ class TimeZoneTest(unittest.TestCase):
                 self.assertEqual(parsed["timestamp"].endswith("Z"), ending)
 
 
-class AttributionTest(MonorepoTest):
-    """Which release units a staged change affects, per release-notes.md, Release units."""
+class Staged:
+    """What a staged change is attributed to."""
 
     def staged(self, files: dict[str, str]) -> Attribution:
         self.stage(files)
@@ -115,6 +118,16 @@ class AttributionTest(MonorepoTest):
     def assertAttributed(self, files: dict[str, str], software: str,
                          affects: tuple[str, ...] = (), packages: tuple[str, ...] = ()):
         self.assertEqual(self.staged(files), Attribution(software, affects, packages, True))
+
+    def assertRefused(self, files: dict[str, str], *said: str):
+        with self.assertRaises(SystemExit) as raised:
+            self.staged(files)
+        for text in said:
+            self.assertIn(text, str(raised.exception))
+
+
+class AttributionTest(Staged, MonorepoTest):
+    """Which release units a staged change affects, per release-notes.md, Release units."""
 
     def test_a_change_inside_one_app_carries_that_apps_id(self):
         self.assertAttributed({"apps/inventory/app/page.tsx": "y"}, "inventory")
@@ -228,6 +241,101 @@ class AttributionTest(MonorepoTest):
         with self.assertRaises(SystemExit) as raised:
             self.staged({"packages/ui/package.json": "{ not json"})
         self.assertIn("packages/ui/package.json", str(raised.exception))
+
+
+    def test_a_unit_pnpm_knows_nothing_of_has_to_list_what_it_is_built_from(self):
+        # A Python app in a pnpm workspace: no manifest says what it depends on.
+        app = {"apps/report/.sds/software-id": "report\n", "apps/report/main.py": "x"}
+        self.assertRefused(app, "apps/report/.sds/depends-on")
+        self.assertAttributed({**app, "apps/report/.sds/depends-on": "packages/ui\n"},
+                              "report")
+        self.git("commit", "-q", "-m", "x")
+        self.assertAttributed({"packages/ui/index.ts": "y"}, "example-apps",
+                              ("inventory", "report"), ("@example/ui",))
+
+    def test_a_list_adds_to_what_the_workspace_says(self):
+        self.commit("x\n", {"apps/inventory/.sds/depends-on": "locales\n", "locales/en": "x"})
+        self.assertAttributed({"locales/en": "y"}, "inventory")
+        self.git("reset", "-q", "--hard")
+        self.assertAttributed({"packages/ui/index.ts": "y"}, "inventory")
+
+
+class ListedAttributionTest(Staged, ListedMonorepoTest):
+    """A monorepo without pnpm: each unit lists what it is built from."""
+
+    def test_a_shared_folder_one_app_lists_carries_that_apps_id(self):
+        self.assertAttributed({"libs/ui/index.js": "y"}, "web")
+
+    def test_a_shared_path_several_units_list_is_named_as_it_is_listed(self):
+        # web reaches schemas through the sdk, whose list is followed too.
+        self.assertAttributed({"schemas/widget.json": "{ }"}, "example-apps",
+                              ("sdk", "tool", "web"), ("schemas/widget.json",))
+        self.git("reset", "-q", "--hard")
+        self.assertAttributed({"schemas/order.json": "{ }"}, "example-apps",
+                              ("sdk", "web"), ("schemas",))
+
+    def test_a_folder_inside_another_unit_is_named_by_no_trailer(self):
+        self.assertAttributed({"libs/sdk/core/index.js": "y"}, "example-apps", ("sdk", "web"))
+
+    def test_only_the_listed_part_of_another_unit_counts(self):
+        self.assertAttributed({"libs/sdk/docs/guide.md": "y"}, "sdk")
+
+    def test_a_folder_no_unit_lists_carries_the_monorepos_id(self):
+        self.assertAttributed({"libs/unused/index.js": "y"}, "example-apps")
+
+    def test_a_missing_list_is_an_error_that_says_what_to_write(self):
+        self.git("rm", "-q", "--cached", "apps/tool/.sds/depends-on")
+        (self.root / "apps/tool/.sds/depends-on").unlink()
+        self.assertRefused({"apps/web/index.js": "y"}, "apps/tool/.sds/depends-on",
+                           "does not exist", "empty")
+
+    def test_an_empty_list_says_the_unit_needs_nothing_else(self):
+        self.assertAttributed({"apps/tool/.sds/depends-on": "", "libs/ui/index.js": "y"},
+                              "example-apps", ("tool", "web"), ("libs/ui",))
+
+    def test_a_listed_path_that_names_nothing_is_refused(self):
+        self.assertRefused({"apps/tool/.sds/depends-on": "libs/gone\n"}, "libs/gone",
+                           "apps/tool/.sds/depends-on")
+
+    def test_a_path_out_of_the_repository_or_a_pattern_is_refused(self):
+        for path in ("/libs/ui", "../libs/ui", "libs/*", "libs/../libs/ui", "."):
+            with self.subTest(path):
+                self.assertRefused({"apps/tool/.sds/depends-on": f"{path}\n"}, path)
+
+    def test_a_root_build_file_of_any_ecosystem_affects_every_unit(self):
+        for name in ("Cargo.toml", "go.work", "pyproject.toml", "settings.gradle.kts",
+                     "gradle/libs.versions.toml", "Directory.Packages.props",
+                     "CMakeLists.txt", "Makefile", ".tool-versions", "nx.json"):
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard")
+                self.assertAttributed({name: "changed"}, "example-apps",
+                                      ("sdk", "tool", "web"))
+
+    def test_each_lockfile_belongs_to_the_units_whose_own_manifest_changes(self):
+        self.assertAttributed({"package-lock.json": "{ }", "apps/web/package.json": "{ }"},
+                              "web")
+        self.git("reset", "-q", "--hard")
+        self.assertAttributed({"Cargo.lock": "x", "apps/tool/Cargo.toml": "x"}, "tool")
+
+    def test_a_lockfile_changed_beside_another_ecosystems_manifest_is_alone(self):
+        self.assertAttributed({"Cargo.lock": "x", "apps/web/package.json": "{ }"},
+                              "example-apps", ("sdk", "tool", "web"))
+
+
+class DocumentedTest(unittest.TestCase):
+    """release-notes.md lists the root files; the script has to know the same ones."""
+
+    def test_the_root_build_files_and_the_lockfiles_are_those_the_skill_lists(self):
+        text = (Path(__file__).resolve().parents[3] / "plugins" / "sds" / "skills"
+                / "sds-commit" / "references" / "release-notes.md").read_text(encoding="utf-8")
+        section = text.split("### Root files", 1)[1].split("\n## ", 1)[0]
+        rows = [[re.findall(r"`(?:\*\*)?/([^`]+)`", cell) for cell in line.split("|")[2:-1]]
+                for line in section.splitlines() if line.startswith("| ")][1:]
+        build = {name for row in rows for name in row[0]}
+        self.assertEqual(build, set(ROOT_BUILD_FILES) | {f"{d}/" for d in ROOT_BUILD_DIRS}
+                         | {"tsconfig*.json"})
+        locks = {lock: set(row[2]) for row in rows for lock in row[1]}
+        self.assertEqual(locks, {lock: set(names) for lock, names in LOCKFILES.items()})
 
 
 class SingleServiceTest(RepositoryTest):

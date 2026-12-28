@@ -1,19 +1,22 @@
 # Working in this repository
 
-This service follows the `sds` conventions, which it shares with every service
-built on them. The standard endpoints, error codes, logging, authentication, configuration,
-commits, release notes and testing live in the `sds` plugin's skills,
-not in this file.
+This project follows the `sds` conventions, which it shares with every project
+built on them. They live in the `sds` plugin's skills, not in this file, and which
+of them apply depends on what the project is, recorded in `.sds/project-kind`, per
+**The kind** in the `sds-project` skill.
 They load on their own when a task needs them; `.claude/settings.json`
 installs them once this folder is trusted.
 
 Where this repository's own documents and a skill disagree about a shared
-convention, the skill wins and this repository gets corrected.
+convention, the skill wins and this repository gets corrected, unless the
+specification records the difference as a decision. This repository decides what
+the skills leave open, and may be stricter, per **Which rule wins** in the
+`sds-project` skill.
 
 ## The software id
 
-This service's software id is in `.sds/software-id`. It names the service
-in every log record, in every commit's `Change-Id:` trailer and in every
+This project's software id is in `.sds/software-id`. It names the project
+in every log record it writes, in every commit's `Change-Id:` trailer and in every
 release note entry. Read it from that file. Never invent one, never derive one
 from a repository or directory name, and never change it: when the file is
 missing or empty, ask for the id.
@@ -50,7 +53,7 @@ missing or empty, ask for the id.
 
 `.sds-kit/` is a checkout of development-skills at the release pinned in
 `.claude/settings.json`. CI makes the same checkout, from the kit's CI file for
-the project's git provider, per the `sds-ci` skill. To run the checks locally,
+the project's git provider, or from `sds-checks.sh`, per the `sds-ci` skill. To run the checks locally,
 clone that release into it:
 
 ```bash
@@ -72,9 +75,23 @@ Then:
 - `python .sds-kit/project-kit/tools/check_release_note.py <version>`
   checks a release note, after its commit and before the tag.
 - `python .sds-kit/project-kit/conformance/check_service.py --base-url http://localhost:<port>`
-  checks a running instance's standard endpoints, after
+  checks a running service's standard endpoints, for a project that is one, after
   `pip install -r .sds-kit/project-kit/requirements.txt`.
 
 ## This project
 
-<!-- Notes specific to this service go below. -->
+<!-- Fill the table in, per **The stack** in the `sds-project` skill. `none` is an
+answer. Notes specific to this project go below it. -->
+
+| What | Here |
+|------|------|
+| Languages and versions | |
+| Systems it runs on | |
+| Install the dependencies | |
+| Format and lint | |
+| Check types | |
+| Build | |
+| Run | |
+| Test, for each tier | |
+| Product code | |
+| Acceptance tests | |

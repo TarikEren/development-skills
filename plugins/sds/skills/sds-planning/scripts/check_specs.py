@@ -26,16 +26,20 @@ such as WID-30.AC6. Each one cited must exist, and every criterion of the
 items due by --through (the last stage, by default) must be cited at least
 once. An item listed in several stages is due at the last of them.
 
-In JavaScript, TypeScript and Python only a test's title cites a criterion, a
-Python test's being its docstring, and a test sds-testing's scan_tests.py finds
-unable to prove anything, or one marked expected to fail, covers none. The scan
-reads no other language, so a citation there is not judged without --results,
-and the check is then not run. A document or a data file's citation never counts.
+Where sds-testing's scan_tests.py reads a file's language, a test's title cites a
+criterion: a Python test's docstring, the name a test is shown under, or the
+function's own name, which writes WID-30.AC6 as WID_30_AC6 or wid_30_ac6. A test
+the scan finds unable to prove anything, or one marked expected to fail, covers
+none. A citation elsewhere in such a file covers none in JavaScript, TypeScript
+and Python. In any other language it may be a subtest's name, or a test the scan
+cannot find, so it is not judged without --results, and the check is then not run.
+A document or a data file's citation never counts.
 
 A citation is not a pass. Given --results, the reports the runners wrote for
 those tests, Jest's or Vitest's JSON or any runner's JUnit XML, each due
-criterion also needs a test citing it that passed, and none that failed. A
-Python test is found there by its module, class and function.
+criterion also needs a test citing it that passed, and none that failed. A test
+is found there by its title or, where the report holds no title, by its class or
+module and its function.
 
 It needs only the standard library. It exits 0 when the set is consistent, 1
 when it found a defect, and 2 when it could not run: the directory or its
@@ -56,7 +60,8 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sds-testing" / "scripts"))
 
-from scan_tests import READABLE, read_tests  # noqa: E402 - the path has to be set first
+from scan_languages import only_tests  # noqa: E402 - the path has to be set first
+from scan_tests import INLINE, READABLE, SCANNED, read_tests  # noqa: E402 - the path is set first
 
 STATUSES = ("Decided", "Pending", "Default")
 # A file longer than this is split, per **Spec files** in sds-planning.
@@ -269,6 +274,10 @@ class Specification:
         items = "|".join(sorted(map(re.escape, self.prefixes), key=len, reverse=True)) or "(?!)"
         self.item_id = re.compile(rf"^(?:{items})-\d+$")
         self.citation = re.compile(rf"(?<![\w-])((?:{items})-\d+)\.AC(\d+)(?!\d)")
+        # As a function's name writes it: WID_30_AC6, or wid_30_ac6, after a prefix or none.
+        self.named_citation = re.compile(
+            rf"(?<![A-Z0-9])({items})_(\d+)_AC(\d+)(?!\d)"
+            rf"|(?<![a-z0-9])({items.lower()})_(\d+)_ac(\d+)(?!\d)")
         self.item_range = re.compile(rf"(?<![\w-])((?:{items}))-(\d+) to \1-(\d+)(?!\d)")
         self.listing = re.compile(rf"(?<![\w-])((?:{items})-\d+)(?![\w-])(\s*\()?")
 
@@ -537,30 +546,41 @@ class Specification:
             except (OSError, UnicodeDecodeError):
                 continue
             for number, line in enumerate(text.splitlines(), 1):
-                for match in self.citation.finditer(line):
-                    reference = f"{match.group(1)}.AC{match.group(2)}"
-                    item = self.items.get(match.group(1))
-                    if not item or int(match.group(2)) not in item.criteria:
+                for name, criterion in self.citations(line):
+                    reference = f"{name}.AC{criterion}"
+                    item = self.items.get(name)
+                    if not item or int(criterion) not in item.criteria:
                         self.find(str(path), number, f"cites {reference}, which does not "
                                                      "exist")
-            if path.suffix.lower() not in READABLE:
-                unreadable.update(dict.fromkeys(self.cited_in(text), str(path)))
-                continue
-            for test in read_tests(text, path.name):
+            suffix = path.suffix.lower()
+            tests = read_tests(text, path.name) if suffix in SCANNED else []
+            if suffix not in READABLE:
+                rest = text
+                if suffix in INLINE:  # a product file's comments cite what it implements
+                    rest = only_tests(text, path.name)
+                for test in tests:
+                    rest = rest[:test.start] + (
+                        " " * (test.end - test.start) if test.why
+                        else rest[test.start:test.end]) + rest[test.end:]
+                unreadable.update(dict.fromkeys(self.cited_in(rest), str(path)))
+            for test in tests:
+                covers = self.cited_in(f"{test.title} {test.runner[1] if test.runner else ''}")
                 if not test.why:
-                    cited |= self.cited_in(test.title)
+                    cited |= covers
                     if test.runner:
-                        named.append((test.runner, self.cited_in(test.title)))
+                        named.append((test.runner, covers))
                     continue
-                useless_titles.add(test.title)
-                for reference in self.cited_in(test.title):
+                if suffix in READABLE or covers:
+                    useless_titles.add(test.title)
+                for reference in covers:
                     useless[reference] = f"the test at {path}:{test.line} {test.why}"
         passed: set[str] = set()
         failed: set[str] = set()
         for title, outcome, scope in results or []:
             references = self.cited_in(title)
             for (home, function), covered in named:
-                if title.partition("[")[0] == function and f".{scope}".endswith(f".{home}"):
+                called = re.split(r"[\[(]", title, maxsplit=1)[0].rpartition(".")[2]
+                if called == function and f".{scope}".endswith(f".{home}"):
                     references = references | covered
             if any(name and title.endswith(name) for name in useless_titles):
                 continue  # a runner reports a known defect's failure as a pass
@@ -584,7 +604,16 @@ class Specification:
         return len(due)
 
     def cited_in(self, text: str) -> set[str]:
-        return {f"{match.group(1)}.AC{match.group(2)}" for match in self.citation.finditer(text)}
+        return {f"{name}.AC{criterion}" for name, criterion in self.citations(text)}
+
+    def citations(self, text: str) -> list[tuple[str, str]]:
+        """Each criterion a text names, as its item's id and its number."""
+        found = [(match.group(1), match.group(2)) for match in self.citation.finditer(text)]
+        for match in self.named_citation.finditer(text):
+            prefix, number, criterion = match.group(1, 2, 3) if match.group(1) else (
+                match.group(4).upper(), *match.group(5, 6))
+            found.append((f"{prefix}-{number}", criterion))
+        return found
 
 
 def read_results(path: Path) -> list[Result]:

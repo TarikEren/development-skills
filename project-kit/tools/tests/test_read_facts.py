@@ -1,6 +1,7 @@
 """sds-project's fact reader, as an installed plugin carries it."""
 import importlib.util
 import io
+import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -11,6 +12,7 @@ SCRIPT = REPO / "plugins" / "sds" / "skills" / "sds-project" / "scripts" / "read
 
 FACTS = {
     "software-id": "inventory",
+    "project-kind": "service",
     "git-provider": "github",
     "identity-provider": "entra-id",
     "test-order": "tests-first",
@@ -151,6 +153,154 @@ class FactsTest(ProjectCase):
         status, out = self.read("favourite-colour")
         self.assertEqual(status, 2, out)
         self.assertIn("favourite-colour", out)
+
+
+class KindTest(ProjectCase):
+    """What the project is decides which facts it needs, per **The kind** in sds-project."""
+
+    def forget(self, *names: str) -> None:
+        for name in names:
+            (self.root / ".sds" / name).unlink()
+
+    def test_a_kind_outside_the_choices(self):
+        self.record(self.root, "project-kind", "microservice")
+        status, out = self.read()
+        self.assertEqual(status, 1, out)
+        self.assertIn("library", out)
+
+    def test_a_library_is_asked_neither_for_logins_nor_for_an_aggregator(self):
+        self.forget("identity-provider", "services/log-aggregator.md")
+        for kind in ("library", "other"):
+            with self.subTest(kind):
+                self.record(self.root, "project-kind", kind)
+                status, out = self.read()
+                self.assertEqual(status, 0, out)
+                self.assertNotIn("identity-provider", out)
+                self.assertNotIn("log-aggregator", out)
+
+    def test_an_application_says_who_signs_people_in_and_needs_no_aggregator(self):
+        self.record(self.root, "project-kind", "application")
+        self.forget("services/log-aggregator.md")
+        self.record(self.root, "identity-provider", "none")
+        status, out = self.read()
+        self.assertEqual(status, 0, out)
+        self.assertIn("identity-provider=none", out)
+        self.forget("identity-provider")
+        self.assertEqual(self.read()[0], 2)
+
+    def test_a_service_and_a_job_need_every_answer(self):
+        self.forget("services/log-aggregator.md")
+        for kind in ("service", "job"):
+            with self.subTest(kind):
+                self.record(self.root, "project-kind", kind)
+                self.assertEqual(self.read()[0], 2)
+
+    def test_what_a_kind_does_not_need_is_still_checked_when_recorded(self):
+        self.record(self.root, "project-kind", "library")
+        self.record(self.root, "identity-provider", "somebody")
+        status, out = self.read()
+        self.assertEqual(status, 1, out)
+        self.assertIn("somebody", out)
+
+    def test_a_missing_kind_is_asked_first(self):
+        self.forget("project-kind", "identity-provider", "services/log-aggregator.md")
+        status, out = self.read()
+        self.assertEqual(status, 2, out)
+        self.assertIn("project-kind: missing", out)
+        self.assertNotIn("identity-provider", out)
+
+    def test_a_unit_never_takes_its_kind_from_the_monorepos_root(self):
+        unit = self.root / "apps" / "web"
+        self.record(unit, "software-id", "web")
+        for root_kind in ("monorepo", "other"):
+            with self.subTest(root_kind):
+                self.record(self.root, "project-kind", root_kind)
+                status, out = self.read("project-kind", path=unit / "src")
+                self.assertEqual(status, 2, out)
+                self.assertIn("project-kind: missing", out)
+        self.record(unit, "project-kind", "service")
+        status, out = self.read(path=unit)
+        self.assertEqual(status, 0, out)
+        self.assertIn("project-kind=service", out)
+
+    def test_a_monorepos_root_needs_only_what_every_unit_shares(self):
+        self.record(self.root, "project-kind", "monorepo")
+        self.forget("identity-provider", "services/log-aggregator.md")
+        status, out = self.read()
+        self.assertEqual(status, 0, out)
+
+    def test_a_unit_is_no_monorepo(self):
+        unit = self.root / "apps" / "web"
+        self.record(unit, "software-id", "web")
+        self.record(unit, "project-kind", "monorepo")
+        status, out = self.read("project-kind", path=unit)
+        self.assertEqual(status, 1, out)
+        self.assertIn("root", out)
+
+
+class SkillTest(ProjectCase):
+    """The tables of sds-project/SKILL.md say what the reader accepts."""
+
+    def rows(self, heading: str) -> list[list[str]]:
+        text = (SCRIPT.parents[1] / "SKILL.md").read_text(encoding="utf-8")
+        body = re.split(rf"^## {heading}$", text, maxsplit=1, flags=re.M)[1].split("\n## ")[0]
+        return [[cell.strip() for cell in line.strip("|").split("|")]
+                for line in body.splitlines() if line.startswith("| `")]
+
+    def test_the_facts_table_lists_each_fact_and_its_values(self):
+        listed = {row[0].strip("`"): tuple(re.findall(r"`([^`]+)`", row[1]))
+                  for row in self.rows("The facts")}
+        self.assertEqual(listed, {fact: values or () for fact, values in self.module.FACTS.items()})
+
+    def test_the_kind_table_lists_each_kind(self):
+        kinds = [row[0].strip("`") for row in self.rows("The kind") if not row[0].startswith("`sds-")]
+        self.assertEqual(tuple(kinds), self.module.FACTS["project-kind"])
+
+
+class OtherProviderTest(ProjectCase):
+    """A provider the skills have no page for is named in a service file."""
+
+    LOGIN = ("Status: used\nService: Auth0\nPurpose: Signs people in\n"
+             "Reached by: HTTPS, at AUTH_ISSUER\nInterface: https://auth0.com/docs\n"
+             "Issues: tokens\nPrincipal key: sub\nAnswered by: Jane Doe\n")
+
+    def test_an_identity_provider_of_another_kind_is_described(self):
+        self.record(self.root, "identity-provider", "other")
+        status, out = self.read()
+        self.assertEqual(status, 2, out)
+        self.assertIn("services/identity-provider: missing", out)
+        self.service(self.root, "identity-provider", self.LOGIN)
+        status, out = self.read()
+        self.assertEqual(status, 0, out)
+
+    def test_it_says_what_it_issues_and_what_names_a_person(self):
+        for line in ("Issues: tokens\n", "Principal key: sub\n"):
+            with self.subTest(line):
+                self.record(self.root, "identity-provider", "other")
+                self.service(self.root, "identity-provider", self.LOGIN.replace(line, ""))
+                status, out = self.read()
+                self.assertEqual(status, 1, out)
+                self.assertIn(line.split(":")[0], out)
+
+    def test_a_provider_named_other_is_one_the_project_uses(self):
+        self.record(self.root, "identity-provider", "other")
+        self.service(self.root, "identity-provider", NOT_USED)
+        status, out = self.read()
+        self.assertEqual(status, 1, out)
+        self.assertIn("none", out)
+
+    def test_a_git_provider_of_another_kind_is_described(self):
+        self.record(self.root, "git-provider", "other")
+        self.assertEqual(self.read()[0], 2)
+        self.service(self.root, "git-provider",
+                     "Status: used\nService: Forgejo\nPurpose: Hosts the repository\n"
+                     "Reached by: HTTPS\nInterface: https://forgejo.org/docs\n"
+                     "Answered by: Jane Doe\n")
+        self.assertEqual(self.read()[0], 0)
+
+    def test_no_git_provider_is_an_answer(self):
+        self.record(self.root, "git-provider", "none")
+        self.assertEqual(self.read()[0], 0)
 
 
 class ServicesTest(ProjectCase):

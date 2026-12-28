@@ -21,6 +21,11 @@ of `${CLAUDE_SKILL_DIR}`, which is this skill's own directory.
 
 ## Type
 
+"The API or UI" below is whatever people or other programs use the project by: a
+screen, an endpoint, a command and its output, an exported function, a file
+format, or in a project that holds documents or definitions, what they say.
+
+
 | Type | Definition |
 |------|-------------|
 | feat | Commits that add, change or remove a feature of the API or UI |
@@ -62,14 +67,14 @@ The footer should contain the change identifier, issue references and informatio
 - The footer is a mandatory part: every commit carries a `Change-Id:` trailer
 - `Change-Id:` carries the identifier its release note entry is written under, e.g. `Change-Id: auth-service-20260904T170512Z-a3f9`, its timestamp in the project's time zone, `UTC` unless `.sds/time-zone` names another
   - Mint it when writing the commit and copy it verbatim into the note, so an entry resolves to the commit that produced it
-  - Mint it with this skill's script, `${CLAUDE_SKILL_DIR}/scripts/mint_change_id.py`, run with Python from inside the repository the commit belongs to, after staging the commit. In a repository holding one service it reads the software id from `.sds/software-id` at the root and prints a fresh identifier. In a monorepo it works out which release units the staged changes affect, per **Release units** in [release-notes](references/release-notes.md): it mints with that unit's id when they affect exactly one, and otherwise with the monorepo's own id, printing after the identifier the `Affects:` and `Changes-Package:` trailers the commit carries. When a file it needs is missing, empty or malformed it exits non-zero rather than guess: ask for the id, write it there, and run the script again. Never compose an identifier or those trailers by hand, and never reuse one
+  - Mint it with this skill's script, `${CLAUDE_SKILL_DIR}/scripts/mint_change_id.py`, run with Python from inside the repository the commit belongs to, after staging the commit. In a repository holding one service it reads the software id from `.sds/software-id` at the root and prints a fresh identifier. In a monorepo it works out which release units the staged changes affect, per **Release units** in [release-notes](references/release-notes.md): it mints with that unit's id when they affect exactly one, and otherwise with the monorepo's own id, printing after the identifier the `Affects:` and `Changes-Package:` trailers the commit carries. Outside a pnpm workspace it reads what each unit is built from in `{unit}/.sds/depends-on`, and stops when a unit has none, per **What a unit is built from** there. When a file it needs is missing, empty or malformed it exits non-zero rather than guess: ask for the id, write it there, and run the script again. Never compose an identifier or those trailers by hand, and never reuse one
   - See [release-notes](references/release-notes.md) for the identifier format
   - Exactly one `Change-Id:` per commit: one commit is one entry
   - Gerrit uses a `Change-Id:` trailer of its own, `I` followed by 40 hex digits. The two formats cannot share one trailer, so a repository reviewed through Gerrit MUST NOT install Gerrit's commit-msg hook alongside this convention
 - A `feat` or `fix` commit that adds nothing to a test, or only what cannot prove a behaviour, such as a comment or a skipped test, MUST carry a `Test-Exempt:` trailer naming the exemption it relies on, a value from the exemptions table in `sds-testing/SKILL.md`, e.g. `Test-Exempt: docs`
   - At most one per commit, in the final trailer paragraph beside `Change-Id:`. Any other commit carries none
   - The trailer makes the claim visible in review, and CI fails it when the commit changes more than the exemption covers, per **Exemptions** in `sds-testing/SKILL.md`; a commit that adds to a test needs no trailer
-- A commit minted with a monorepo's own id carries an `Affects:` trailer for each release unit it affects and a `Changes-Package:` trailer for each shared package it changes, e.g. `Affects: inventory` and `Changes-Package: @example/ui`
+- A commit minted with a monorepo's own id carries an `Affects:` trailer for each release unit it affects and a `Changes-Package:` trailer for each shared package or path it changes, e.g. `Affects: inventory` and `Changes-Package: @example/ui`
   - In the final trailer paragraph beside `Change-Id:`, one per line, exactly as the script prints them. A commit minted with a unit's id carries neither, and so does every commit in a repository holding one service
   - They say which units the commit reached, and so which units' release notes list it, per **Release units** in [release-notes](references/release-notes.md)
 - Optionally reference issue identifiers (e.g., Closes #123, Fixes JIRA-456)

@@ -1,6 +1,6 @@
 ---
 name: sds-ci
-description: CI, release and delivery conventions, on GitHub or GitLab. Use when writing, changing or proposing a CI workflow or pipeline, choosing where its jobs run or which secrets they get, setting up deployment, changing a container image or a local-development compose file, preparing a release, or finding out why a run failed.
+description: CI, release and delivery conventions, on GitHub, GitLab, any other git provider, or none. Use when writing, changing or proposing a CI workflow or pipeline, choosing where its jobs run or which secrets they get, setting up deployment, changing a container image or a local-development compose file, preparing a release, or finding out why a run failed.
 ---
 
 # CI and Releases
@@ -16,16 +16,21 @@ runs and cannot be talked out of a failure. So: **the pipeline runs the
 project's own scripts**, and **a gate is never weakened to get a run green**.
 
 The provider is the project's `.sds/git-provider`, per
-`sds-project/SKILL.md`: `github` or `gitlab`. This skill states what CI must
+`sds-project/SKILL.md`. This skill states what CI must
 do; the provider's reference says how, and the project's own conventions name
 its runners, its registry and where it deploys. A pull request here is a merge request
 on GitLab, and a workflow is a pipeline.
+
+It holds for a project of every kind, per **The kind** in
+`sds-project/SKILL.md`. Where a rule is about a deployed app, a container image or
+a database, a project that has none has nothing to do for it.
 
 The keywords MUST, SHOULD and MAY are used as in RFC 2119.
 
 - `references/github.md` and `references/gitlab.md` — each provider's
   mechanism for every rule below: where the CI definition lives, runner
   scopes, the job token, secrets, protected paths, tags and branches.
+- `references/other-provider.md` — any other provider, and a project with none.
 
 Paths such as `sds-logging/references/log-record.md` name a file in another
 skill of this plugin, relative to the plugin's skills directory: the parent
@@ -86,6 +91,10 @@ version, its release note, and its tag, `v{version}`, or
 `{software-id}/v{version}` for a release unit of a monorepo, created by a
 person. In a monorepo each unit is released, and deployed, on its own.
 
+- **What a release delivers depends on the project**: a service or a job is
+  deployed, an application is published where people get it from, as an installer,
+  an app store's build or a binary, and a library is published to its registry. A
+  project that publishes nowhere is released by its tag alone.
 - **What is deployed to production is a release**, never a merge. Everything
   running there then has a version and a release note, and a merged fix
   reaches production at a moment someone can name.
@@ -111,15 +120,20 @@ person. In a monorepo each unit is released, and deployed, on its own.
   tagged with the version. Nothing built on an unreviewed branch is deployed.
   In a monorepo, each deployable package of the unit gets its own image,
   holding nothing of the other units.
+- **What people install SHOULD be signed**, by the platform's own means, and
+  published with its checksums. The signing key is a publishing credential, per
+  **Secrets**. It is built once for each system the project supports.
 - **A published version is never removed or overwritten.** Those who depend on
   it pin exact versions, and their lockfiles would break. A bad version is
   superseded by a fix release.
-- **A deployment runs the release's migrations first**, from the tagged
+- **A deployment runs the release's migrations first**, where it has any, from the tagged
   commit, so a failed migration stops it with the running release untouched.
   It then moves the app to the new release, and waits for
-  `GET /api/health/ready` to report `ok` within the app's startup budget.
+  `GET /api/health/ready` to report `ok` within the app's startup budget. A job's
+  deployment is done when its next run can start.
 - **Rolling back an app is deploying an earlier release's version again.** It
-  creates no tag.
+  creates no tag. What people have installed cannot be rolled back: its bad
+  version is superseded by a fix release, as a library's is.
 - **A release's database migrations MUST leave the schema usable by the
   previous release**, so that rolling back never needs a down-migration.
 - In a shared database, per **A shared database** in
@@ -140,8 +154,8 @@ person. In a monorepo each unit is released, and deployed, on its own.
 ## Workflow definitions
 
 - The **CI definition** lives where the provider reads it: `.github/` on
-  GitHub, and `.gitlab-ci.yml` with the `.gitlab/` files it includes on
-  GitLab. It is written and changed only by people, in `ops` commits per
+  GitHub, `.gitlab-ci.yml` with the `.gitlab/` files it includes on
+  GitLab, and where `references/other-provider.md` says on another. It is written and changed only by people, in `ops` commits per
   `sds-commit/SKILL.md`, and reviewed like code. A project starts from the
   kit's file for its provider, which `sds-project/SKILL.md` copies at
   initialization.
@@ -205,11 +219,16 @@ exact YAML and the reason; you never edit the CI definition.
   every other job, runs whether they ran or were skipped, and fails if any
   failed. It is the main branch's one required check, so the check exists on
   every pull request whatever was skipped.
-- **Installs follow the lockfile.**
+- **Installs follow the lockfile**, by the package manager's own strict form,
+  such as `npm ci` or `cargo build --locked`. Where the ecosystem has no lockfile,
+  every dependency's exact version is written down instead.
 - **The toolchain is the version the project pins**: the runtime, the package
   manager and the build tool, whether the job sets each one up or its image
   carries it.
 - **Generated code is generated in the job.**
+- **A project that has to run on several systems is tested on each** it names
+  under **The stack** in `sds-project/SKILL.md`: one job for each, all of them
+  required. A system no runner has is named in the report as not run.
 - **Databases are service containers.** The job runs in a container, so it
   reaches each by its service name. The suite's own guard still decides
   whether it may empty one.
@@ -238,6 +257,8 @@ before the code that makes them pass, per **Acceptance tests** in `sds-testing/S
   so no developer role is given access to them.
 
 ## The container image
+
+Where the project ships one:
 
 - **Multi-stage builds**: dependencies, build and runtime stages, with only
   the runtime stage's files in the final image.

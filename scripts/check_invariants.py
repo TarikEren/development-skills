@@ -50,9 +50,12 @@ TEMPLATE_SETTINGS = TEMPLATE / ".claude" / "settings.json"
 CI_FILES = {
     "github": (ROOT / "project-kit" / "ci" / "github" / ".github" / "workflows" / "sds.yml", "env"),
     "gitlab": (ROOT / "project-kit" / "ci" / "gitlab" / ".gitlab-ci.yml", "variables"),
+    # Any other provider's pipeline calls this script, whose variables are the shell's.
+    "other": (ROOT / "project-kit" / "ci" / "other" / "sds-checks.sh", None),
 }
+SHELL_VALUE = re.compile(r"^([A-Z_]+)=(\S+)$", re.M)
 # A CI definition, of any provider, that the template must not carry.
-CI_DEFINITIONS = (".github", ".gitlab", ".gitlab-ci.yml")
+CI_DEFINITIONS = (".github", ".gitlab", ".gitlab-ci.yml", "sds-checks.sh")
 
 # sds-auth restates exactly steps 1-10 of the selection procedure.
 AUTH_STEPS = 10
@@ -284,7 +287,8 @@ def main() -> int:
             if not ci_file.is_file():
                 fail("invariant 10", f"{provider} has no CI file at {where}")
                 continue
-            values = (yaml.safe_load(read(ci_file)) or {}).get(key) or {}
+            values = ((yaml.safe_load(read(ci_file)) or {}).get(key) or {} if key
+                      else dict(SHELL_VALUE.findall(read(ci_file))))
             if values.get("KIT_REF") != pinned:
                 fail("invariant 10", f"{where} checks the kit out at "
                                      f"{values.get('KIT_REF')!r}, the plugin is {pinned}")
@@ -428,10 +432,8 @@ def main() -> int:
         fail("invariant 12", f"README.md's Skills table names {stray!r}, which is not a skill")
 
     # 13. sds-auth's Requirements by endpoint table restates every endpoint
-    # the schemas define, with the principal each requires. A reader protects
-    # an endpoint from that table, so an endpoint missing from it, or listed
-    # with another principal, is one protected differently from its schema.
-    # A security scheme's principal is the role its description says the
+    # the schemas define, with its principal: a row missing or wrong is an
+    # endpoint protected differently from its schema. A security scheme's principal is the role its description says the
     # credential's roles hold; an empty security list is "None".
     schemes = {}
     for source, doc in ((OPENAPI, spec),):
