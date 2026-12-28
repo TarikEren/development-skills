@@ -63,7 +63,7 @@ GIT = {
 # What a role that sees every file may also ask of git: they write only with --output.
 GIT_READS = {"diff", "log", "show", "rev-parse", "merge-base"}
 MESSAGE = {"-m", "--message", "-F", "--file"}
-SKILL_SCRIPT = re.compile(r"/(?:skills/sds-[a-z-]+/scripts|project-kit/tools)/([a-z_]+\.py)$")
+SKILL_SCRIPT = re.compile(r"/(?:skills/sds-[a-z-]+/scripts|project-kit/(?:tools|conformance))/([a-z_]+\.py)$")
 # Git's own store holds every side's files, and a transcript what other agents read.
 ALWAYS_HIDDEN = (".git", ".git/**")
 NEVER_WRITTEN = {".git", ".claude", ".sds", ".sds-kit"}
@@ -187,10 +187,13 @@ def check_git(words: list[str], cwd: Path, role: dict) -> list[str]:
         raise Refused("git log shows your role the last commit's message alone: git log -1")
     if words[1] == "rm":
         for name in files or [""]:
-            path = resolve(name, cwd)
+            # git deletes a link itself, so the link is judged, and not what it leads to.
+            path = resolve(os.path.dirname(name) or ".", cwd) / os.path.basename(name)
             # A pattern, or a folder, could name files that are not the role's own.
             if not path.is_file() or name.startswith(":"):
                 raise Refused("git rm takes the path of each file here, and no folder or pattern")
+            if is_hidden(path, role):
+                raise Refused("the command names a file your role does not see")
             check_write(path, role)
     return files
 

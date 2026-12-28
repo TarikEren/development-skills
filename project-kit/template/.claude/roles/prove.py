@@ -16,12 +16,15 @@ build of the unbroken code would hide the rule that was broken. run prints the r
 the role sees them: a reviewer sees every message. Break the rule in the copy's
 own code, see the test go red, and remove the copy.
 
---at takes the files of a commit or a tag instead, to try the way back to the
-previous release. The role still sees only what today's roles.json lets it, and
-the tests run with today's tiers and today's dependencies.
+--at takes the files of a commit or a tag instead, so that a reviewer can try the
+way back to the previous release. A developer cannot: that version may keep the
+acceptance tests where today's paths do not look. The tests run with today's tiers
+and today's dependencies.
 
 start runs a program that roles.json lists under programs, in the copy's root,
-with the arguments after its name, and prints what it prints.
+with the arguments after its name, and prints what it prints. An argument names no
+file of the project itself, only of the copy or of a scratch folder. That bounds
+the arguments, and not what the program's own code opens.
 
 The project's script gives --role, and a second one is refused, so that a role
 cannot take another's view.
@@ -34,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -91,9 +95,11 @@ def make_older(copy: Path, commit: str, role: dict) -> set[Path]:
 
 
 def make(name: str, at: str | None) -> Path:
+    if at is not None and name != "reviewer":
+        raise Refused("only a reviewer copies an earlier version")
     settings = configuration()
     role = configured(settings["roles"][name], settings)
-    commit = at and git("rev-parse", "--verify", "--quiet", "--end-of-options",
+    commit = at is not None and git("rev-parse", "--verify", "--quiet", "--end-of-options",
                         f"{at}^{{commit}}").strip()
     copy = Path(os.path.realpath(tempfile.mkdtemp(prefix=PREFIX)))
     try:
@@ -129,10 +135,27 @@ def made_here(given: str) -> Path | None:
     return path if path.parent == home and path.name.startswith(PREFIX) and path.is_dir() else None
 
 
+def names_the_project(argument: str, copy: Path) -> bool:
+    """Whether an argument leads into the project, or another copy of it, from any
+    place a path in it can start: an option may stand before it, as in -vi/a/b."""
+    starts = {0, argument.find("=") + 1, *(m.start() for m in re.finditer(r"/|\.\.", argument))}
+    copies = f"{copy.parent.as_posix()}/{PREFIX}"
+    for start_at in starts:
+        path = Path(os.path.realpath(copy / argument[start_at:]))
+        if path.is_relative_to(copy):
+            continue
+        if path.is_relative_to(ROOT) or path.as_posix().startswith(copies):
+            return True
+    return False
+
+
 def start(copy: Path, given: list[str]) -> int:
     programs = configuration().get("programs", {})
     if not given or given[0] not in programs:
         print(f"NOT RUN - name a program of roles.json: {', '.join(programs) or 'it lists none'}")
+        return 2
+    if any(names_the_project(argument, copy) for argument in given[1:]):
+        print("NOT RUN - the program takes no file of the project here: name one of the copy")
         return 2
     return subprocess.run([*programs[given[0]], *given[1:]], cwd=copy).returncode
 
@@ -154,6 +177,8 @@ def main() -> int:
     args = parser.parse_args(given)
     if len(args.role) > 1:
         parser.error("--role is the project's to give, once")
+    if args.grep and args.grep.startswith("-"):
+        parser.error("--grep takes a title, and no option of the runner")
     if args.action == "new":
         try:
             print(make(args.role[0], args.at))

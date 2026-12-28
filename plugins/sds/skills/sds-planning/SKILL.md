@@ -285,7 +285,7 @@ writes it, because each must not shape what the other is held to.
 | The contract | Everything outside code or a person reaches the product by, per **The contract by kind**, with the test seams. The acceptance tests reach the code only through it |
 | The skeleton | Under tests first, the task that builds the contract's surface before any behaviour: each part of it at its final name and shape, answering that it is not implemented, per **The contract by kind**, and the test seams. It guesses no name or type, so the tests compile and fail for the missing behaviour. None under implementation first |
 | The tasks | In order. Each names the criteria it closes, its *Done when*, the test tier for each criterion, per `sds-testing/SKILL.md`, and its level, `normal` or `high`, per **The risk level** in `sds-project/SKILL.md` |
-| The risk | For each `high` task: the worst realistic damage and whom it reaches, how it would be noticed, and how it is undone, or that it cannot be. The way back is written as steps, with the task that tries them. The user agrees to this part before any code is written, and the plan names who agreed. Once the steps were tried, it also holds what happened, per **The way back** below |
+| The risk | For each `high` task: the worst realistic damage and whom it reaches, how it would be noticed, and how it is undone, or that it cannot be. The way back is written as steps, for the reviewer to try. The user agrees to this part before any code is written, and the plan names who agreed. Once the steps were tried, it also holds what happened, per **The way back** below |
 | Fixtures and helpers | The data each tier needs, and the helpers to reuse or add |
 
 The acceptance criteria are the cases, so the plan cites them and never
@@ -303,7 +303,8 @@ not made. So it is agreed twice:
    steps as written, on disposable data the new code has written, until the
    previous release runs on what they leave. The project kit's
    `/.claude/roles/prove.py` copies that release with `new --at <tag>` and runs it
-   with `start`. Before a first release there is none, and the plan says so.
+   with `start`, which also runs each step's own command, once `programs` in
+   `roles.json` names it. Before a first release there is none, and the plan says so.
 
 The plan then holds the steps that worked and what they printed. **The user agrees
 again**, to what was seen: when they approve the merge if the steps worked as

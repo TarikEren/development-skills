@@ -24,10 +24,13 @@ file paths, which name the code's side. What an error itself says is kept, and
 that can still name something of it.
 
 A filter that names a criterion shows that criterion's tests alone: a runner
-matches WID-1.AC1 in WID-1.AC10 too. --failures leaves out the tests that passed or
+matches WID-1.AC1 in WID-1.AC10 too. When no test ran for it, the tier has no
+result. --failures leaves out the tests that passed or
 were skipped, whose count is still printed. --keep writes each tier's titles and
 statuses, without a message, to .sds-results/TIER.xml, which check_specs.py takes
-as --results; it needs every test of the tier, so no --grep.
+as --results, and removes what an earlier run left there. It needs every test of a
+tier, so no --grep, and writes nothing for a tier whose runner failed though no
+test did.
 
 The project's script gives --view, and a second one is refused, so that a role
 cannot add its own. It exits 0 when every test passed, 1 when one failed or a
@@ -243,8 +246,8 @@ def filtered(outcomes: list[Outcome], grep: str, tier: dict) -> tuple[list[Outco
     loose, exact = title_filter(grep, tier, False), title_filter(grep, tier, True)
     if not loose or not exact:
         return outcomes, False
-    asked = [outcome for outcome in outcomes
-             if not outcome.title or exact(outcome.full) or not loose(outcome.full)]
+    asked = [outcome for outcome in outcomes if not outcome.title or exact(outcome.full)
+             or (outcome.status != "SKIP" and not loose(outcome.full))]
     return asked, any(outcome.title and outcome.status != "SKIP" and not loose(outcome.full)
                       for outcome in outcomes)
 
@@ -359,6 +362,8 @@ def main() -> int:
         parser.error("--view is the project's to give, once")
     if args.keep and args.grep:
         parser.error("--keep needs every test of a tier, so it takes no --grep")
+    if args.grep and args.grep.startswith("-"):
+        parser.error("--grep takes a title, and no option of the runner")
     configuration = json.loads(CONFIGURATION.read_text(encoding="utf-8"))
     tiers = configuration["tiers"]
     if args.view[0] == "developer" and not configuration["acceptance"]:
@@ -369,14 +374,14 @@ def main() -> int:
     if unknown or not tiers:
         print(f"NOT RUN - {', '.join(unknown) or 'any tier'} is not in {CONFIGURATION.name}")
         return 2
+    for old in KEPT.glob("*.xml") if args.keep else ():
+        old.unlink()  # an earlier run's is not this one's
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     not_run, broken = [], []
     for name in args.tiers or tiers:
         tier = tiers[name]
         grep = args.grep and as_named(args.grep, tier)
         own = tier.get("own") is True
-        if args.keep:  # an earlier run's is not this one's
-            (KEPT / f"{name}.xml").unlink(missing_ok=True)
         try:
             outcomes, status, printed = run_tier(tier, grep)
         except (OSError, ValueError, KeyError, TypeError, ElementTree.ParseError) as error:
@@ -387,11 +392,24 @@ def main() -> int:
             not_run.append(name)
             continue
         failed = any(outcome.status == "FAIL" for outcome in outcomes)
+        if status and outcomes and not failed:  # with no test at all, a runner may fail for that
+            broken.append(name)
         was_ignored = False
         if args.grep:
+            ran = [outcome for outcome in outcomes if outcome.status != "SKIP"]
             outcomes, was_ignored = filtered(outcomes, args.grep, tier)
-        if args.keep:
+            left_out = [outcome for outcome in ran if outcome not in outcomes]
+            if left_out:
+                print(f"LEFT OUT {name}: {len(left_out)} test{'s' * (len(left_out) > 1)} of a "
+                      f"longer id, {sum(each.status == 'FAIL' for each in left_out)} failed")
+            if all(outcome.status == "SKIP" for outcome in outcomes):
+                outcomes = []  # a runner reports the tests a filter passed over as skipped
+        if args.keep and (failed or not status):
             keep(name, outcomes)
+        if name in broken:
+            print(f"FAIL {name}: its runner failed, though no test did")
+            if own and args.view[0] == "developer":
+                show_printed(printed)
         if not outcomes:
             print(f"NO TEST {name}")
             continue
@@ -403,11 +421,6 @@ def main() -> int:
             if outcome.status == "FAIL" or not args.failures:
                 show(name, outcome, args.view[0] == "tester" or own
                      or is_own(outcome, configuration["acceptance"]))
-        if status and not failed:
-            print(f"FAIL {name}: its runner failed, though no test did")
-            if own and args.view[0] == "developer":
-                show_printed(printed)
-            broken.append(name)
     print(f"{counts['PASS']} passed, {counts['FAIL']} failed, {counts['SKIP']} skipped"
           + (f", not run: {', '.join(not_run)}" if not_run else ""))
     if not any(counts.values()):
