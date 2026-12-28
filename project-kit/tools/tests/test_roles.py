@@ -46,6 +46,15 @@ class ProjectTest(unittest.TestCase):
         return path
 
 
+class ReadmeTest(unittest.TestCase):
+    def test_the_go_example_runs_the_tests_again(self):
+        # Go otherwise prints the pass it kept, for code a test reads or builds and not imports.
+        text = (TEMPLATE.parents[1] / "README.md").read_text(encoding="utf-8")
+        row = next(line for line in text.splitlines() if line.startswith("| Go,"))
+        command = json.loads(row.split("`")[1])
+        self.assertIn("-count=1", command[command.index("--") + 1:command.index("./...")])
+
+
 class GuardTest(ProjectTest):
     def guard(self, agent: str | None, tool: str, **tool_input) -> tuple[int, str]:
         event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
