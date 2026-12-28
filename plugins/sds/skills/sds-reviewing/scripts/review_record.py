@@ -57,6 +57,8 @@ from scan_tests import READABLE, read_tests  # noqa: E402
 FINGERPRINT = re.compile(r"`([^`@]+)@([0-9a-f]{10})`")
 FINDING = re.compile(r"^### ([A-Z][A-Z0-9]*-[\w-]*\d[\w-]*) ", re.M)
 ID = re.compile(r"[A-Z][A-Z0-9]*-[\w-]*\d[\w-]*")
+# `DEC-004`, or `DEC-004 to DEC-009`, which cites every decision between the two.
+DECISIONS = re.compile(r"DEC-(\d{3})(?!\d)(?:\s*(?:\bto\b|\bthrough\b|[\u2013\u2014-])\s*(?:DEC-)?(\d{3})(?!\d))?")
 
 
 class Proof(NamedTuple):
@@ -87,7 +89,8 @@ def criterion_text(spec: Specification, criterion: str) -> str | None:
         parts.append(body[:criteria[0].start()] if criteria else body)
         parts += [body[match.start():end] for match, end in zip(criteria, ends)
                   if name == item and match.group(1) == number]
-    cited = {reference for reference in re.findall(r"DEC-\d{3}", "\n".join(parts))}
+    cited = {f"DEC-{number:03}" for first, last in DECISIONS.findall("\n".join(parts))
+             for number in range(int(first), int(last or first) + 1)}
     for text in spec.texts.values():
         for _, header, rows in tables(text, (0, len(text))):
             if header[:2] == ["ID", "Decision"]:
