@@ -5,7 +5,8 @@ project is specified, built, tested, reviewed and released, written to be
 loaded by coding assistants as well as read by people.
 
 Everything ships as one Claude Code plugin, [`sds`](plugins/sds/), from the
-marketplace `development-skills`. The first release will be `0.1.0`.
+marketplace `development-skills`. What each
+release changes is in [`release-notes/`](release-notes/).
 
 ## Skills
 
@@ -51,7 +52,7 @@ installs it.
 that enables this plugin at a pinned release, a project `CLAUDE.md`, a commit
 hook, the role controls, and a CI file for GitHub or GitLab, with a script any
 other provider's pipeline can call. It never copies
-the skills. The pin works once `0.1.0` is released.
+the skills.
 
 ## Checks
 
