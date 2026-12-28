@@ -6,7 +6,7 @@ set -eu
 
 # KIT_REF moves with the pin in .claude/settings.json, in the same ops commit.
 KIT_REPOSITORY=TarikEren/development-skills
-KIT_REF=v0.0.0
+KIT_REF=v0.1.0
 KIT=.sds-kit
 
 usage() {

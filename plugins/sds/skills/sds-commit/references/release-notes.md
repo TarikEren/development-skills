@@ -210,7 +210,10 @@ A new service or library starts at `0.1.0`. Its first release is `0.1.0`
 whatever its commits are, because there is no earlier version for them to
 increment, and it covers every commit from the repository's root. The root
 commit is `chore: initial commit`, with a `Change-Id:` like any other, so it
-is the first release's first `chore` entry.
+is the first release's first `chore` entry. Where the git provider made the root
+commit, as GitHub's "Initial commit" is made with a new repository, it has no type
+and no identifier, and rewriting it would change every commit after it. The first
+release leaves that one commit out, and no other.
 
 A release unit of a monorepo starts at `0.1.0` too. Its first release covers
 the commits that reached it, from the one that created it: the monorepo's

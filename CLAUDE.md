@@ -238,7 +238,7 @@ before that file existed carry a UTC timestamp ending in `Z`, and stay valid.
 The software id is `sds`, the plugin that gets versioned and released, and it is stored in
 `.sds/software-id` like any project's, per
 `sds-logging/references/log-record.md`. The root commit, which GitHub made,
-predates the trailer and does not carry one.
+predates the trailer and does not carry one, so `0.1.0` has no entry for it.
 
 A `feat` or `fix` commit adds to a path in `.sds/test-paths` or carries a
 `Test-Exempt:` trailer, per `sds-testing`. Here, where most changes are to
@@ -246,7 +246,7 @@ specifications, a change to prose alone is `Test-Exempt: docs`.
 
 ## Releases
 
-The plugin stays at `0.0.0` until its first release, `0.1.0`. Every release
+The first release is `0.1.0`. Every release
 gets its note at `/release-notes/{version}.md` and a `v{version}` tag on the
 commit that adds it, per `sds-commit/references/release-notes.md`. That commit
 carries an entry for itself, so the entry count equals

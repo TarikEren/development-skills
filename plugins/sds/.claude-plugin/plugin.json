@@ -1,7 +1,7 @@
 {
   "name": "sds",
   "description": "Development conventions and practice for any project: specifications, API design, auth, logging, configuration, commits, testing, database, reviewing and CI",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "author": {
     "name": "Tarık Eren Tosun"
   }
