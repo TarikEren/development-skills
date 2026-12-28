@@ -668,6 +668,105 @@ class ResultsTest(ProjectTest):
         self.tier(JUNIT.format('<testsuite name="group"><testcase name="a"/></testsuite>'))
         self.assertNotIn("NOT FILTERED", self.results("--view", "developer", "--grep", "group a")[1])
 
+    def test_a_filter_is_judged_as_the_runner_reads_it(self):
+        def ran(grep: str, *names: str) -> str:
+            self.tier(JUNIT.format("".join(f'<testcase name="{name}"/>' for name in names)))
+            config = self.configure()
+            config["tiers"]["unit"].update(filter="-k", ids="wid_30_ac6")
+            self.configure(tiers=config["tiers"])
+            return self.results("--view", "developer", "--grep", grep)[1]
+
+        for grep in ("WID-1.AC1 or WID-1.AC2", "(WID-1.AC1 or b) and not zz", "wid_1 and not zz"):
+            self.assertNotIn("NOT FILTERED", ran(grep, "test_wid_1_ac1_a", "test_wid_1_ac2_b"))
+        self.assertIn("NOT FILTERED", ran("WID-1.AC1 or WID-1.AC2", "test_wid_1_ac1_a", "test_x"))
+        self.assertNotIn("NOT FILTERED", ran("a or (", "test_x"))
+
+    def test_a_criterion_is_not_the_one_whose_number_it_starts(self):
+        for ids, form in ((None, "WID-1.AC{}: a"), ("wid_30_ac6", "test_wid_1_ac{}_a"),
+                          ("WID_30_AC6", "TestWID_1_AC{}_a")):
+            for flag in ("-t", "-k"):
+                with self.subTest(ids, flag=flag):
+                    cases = f'<testcase name="{form.format(1)}"/><testcase name="{form.format(10)}">' \
+                            '<failure message="x"/></testcase>'
+                    self.tier(JUNIT.format(cases), 1)
+                    config = self.configure()
+                    config["tiers"]["unit"].update(filter=flag, **({"ids": ids} if ids else {}))
+                    self.configure(tiers=config["tiers"])
+                    status, out = self.results("--view", "developer", "--grep", "WID-1.AC1")
+                    self.assertEqual(status, 0, out)
+                    self.assertIn(form.format(1), out)
+                    self.assertNotIn(form.format(10), out)
+                    self.assertIn("1 passed, 0 failed", out)
+                    self.assertNotIn("NOT FILTERED", out)
+                    out = self.results("--view", "developer", "--grep", "WID-1.AC1[0-9]?")[1]
+                    self.assertIn(form.format(10), out)
+
+    def test_a_filter_only_a_longer_number_matches_finds_no_test(self):
+        self.tier(self.jest("tests/a.test.ts", ("WID-1.AC10: a", "passed", "")))
+        status, out = self.results("--view", "developer", "--grep", "WID-1.AC1")
+        self.assertEqual(status, 2, out)
+
+    def test_a_long_title_is_a_title(self):
+        title = "WID-1.AC1: " + "a long title " * 40
+        self.tier(JUNIT.format(f'<testcase classname="{title}" name="{title}"/>'))
+        status, out = self.results("--view", "developer")
+        self.assertEqual(status, 0, out)
+        self.assertIn(title.strip(), out)
+
+    def test_only_the_failures_when_asked(self):
+        self.tier(self.jest("tests/a.test.ts", ("a", "passed", ""), ("b", "failed", self.WRONG),
+                            ("c", "pending", "")), 1)
+        status, out = self.results("--view", "developer", "--failures")
+        self.assertEqual(status, 1, out)
+        self.assertIn("FAIL unit b - wrong result", out)
+        self.assertIn("1 passed, 1 failed, 1 skipped", out)
+        for left_out in ("PASS unit", "SKIP unit"):
+            self.assertNotIn(left_out, out)
+
+    def test_a_kept_result_says_what_passed_and_nothing_else(self):
+        self.tier(self.jest("tests/a.test.ts", ("WID-1.AC1: a <b>", "passed", ""),
+                            ("WID-1.AC2: b", "failed", self.WRONG), ("WID-1.AC3: c", "pending", ""))
+                  .replace('"SECRET load"', '"x"'), 1)
+        kept = self.root / ".sds-results/unit.xml"
+        self.results("--view", "tester", "--keep")
+        text = kept.read_text(encoding="utf-8")
+        for secret in ("41", "SECRET", "a.test.ts", "expect"):
+            self.assertNotIn(secret, text)
+        self.assertEqual((self.root / ".sds-results/.gitignore").read_text(encoding="utf-8"), "*\n")
+        scripts = TEMPLATE.parents[2] / "plugins/sds/skills/sds-planning/scripts"
+        read = subprocess.run([sys.executable, "-c", "import sys, pathlib; sys.path[:0] = sys.argv[2:]\n"
+                               "from check_specs import read_results\n"
+                               "print([r[:2] for r in read_results(pathlib.Path(sys.argv[1]))])",
+                               str(kept), str(scripts), str(scripts.parents[1] / "sds-testing/scripts")],
+                              capture_output=True, text=True)
+        self.assertEqual(read.stdout.strip(), "[('WID-1.AC1: a <b>', 'passed'), ('WID-1.AC2: b', "
+                         "'failed'), ('WID-1.AC3: c', 'skipped')]", read.stderr)
+        self.assertFalse((self.root / "r.out").exists())
+
+    def test_a_result_kept_earlier_does_not_outlive_a_tier_that_did_not_run(self):
+        self.tier(self.jest("tests/a.test.ts", ("a", "passed", "")))
+        self.results("--view", "tester", "--keep")
+        self.tier(None, 1)
+        self.results("--view", "tester", "--keep")
+        self.assertFalse((self.root / ".sds-results/unit.xml").exists())
+
+    def test_part_of_the_tests_is_not_kept(self):
+        self.tier(self.jest("tests/a.test.ts", ("a", "passed", "")))
+        status, out = self.results("--view", "tester", "--keep", "--grep", "a")
+        self.assertEqual(status, 2, out)
+        self.assertFalse((self.root / ".sds-results").exists())
+
+    def test_a_developer_sees_why_a_tier_of_their_own_did_not_start(self):
+        self.tier(None, 1)
+        self.assertNotIn("SECRET console", self.results("--view", "developer")[1])
+        config = self.configure()
+        config["tiers"]["unit"]["own"] = True
+        self.configure(tiers=config["tiers"])
+        status, out = self.results("--view", "developer")
+        self.assertEqual(status, 2, out)
+        self.assertIn("SECRET console", out)
+        self.assertNotIn("SECRET console", self.results("--view", "tester")[1])
+
     def test_the_filter_reaches_the_runner(self):
         self.tier(self.jest("tests/a.test.ts", ("a", "passed", "")))
         self.results("--view", "developer", "--grep", "WID-1\\.AC1")
