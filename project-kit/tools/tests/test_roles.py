@@ -224,6 +224,54 @@ class GuardTest(ProjectTest):
         for path in (elsewhere, other):
             self.assertRefused("developer", "Bash", command=f"python3 {path}")
 
+    def test_a_role_runs_the_checks_its_skills_ask_of_it(self):
+        def kit(name: str) -> str:
+            return f"python3 {self.write('.sds-kit/' + name, 'x')}"
+
+        service = "plugins/sds/skills/sds-testing/scripts/check_service.py"
+        for agent in ("developer", "code-reviewer"):
+            self.assertAllowed(agent, "Bash",
+                               command=f"{kit(service)} --base-url http://localhost:8080")
+        for tool in ("check_levels", "check_tests", "check_project"):
+            command = f"{kit(f'project-kit/tools/{tool}.py')} --range main..HEAD"
+            self.assertAllowed("code-reviewer", "Bash", command=command)
+            self.assertRefused("developer", "Bash", command=command)
+        for name in ("project-kit/tools/commit_msg.py", "project-kit/tools/other.py"):
+            self.assertRefused("code-reviewer", "Bash", command=f"{kit(name)} --hook src/a.ts")
+        own = self.write("src/project-kit/tools/check_levels.py", "x")
+        self.assertRefused("code-reviewer", "Bash", command=f"python3 {own}")
+
+    def test_a_role_deletes_only_a_file_of_its_own_side(self):
+        self.write("src/app/[id]/page.ts", "x")
+        for agent, own in (("developer", "src/a.ts"), ("developer", "'src/app/[id]/page.ts'"),
+                           ("tester", "tests/a.test.ts")):
+            for given in (own, f"-f {own}", f"-q -- {own}"):
+                self.assertAllowed(agent, "Bash", command=f"git rm {given}")
+        for given in ("tests/a.test.ts", "package.json", "docs/specs/README.md", "src", "-r src",
+                      "src/a.ts tests/a.test.ts", "'src/*'", "':(glob)**'", "'tests/*'", "",
+                      "--cached src/a.ts", "--pathspec-from-file=src/a.ts", ".claude/roles/roles.json",
+                      "src/../tests/a.test.ts"):
+            self.assertRefused("developer", "Bash", command=f"git rm {given}")
+        for command in ("git rm src/a.ts", "rm src/a.ts"):
+            self.assertRefused("code-reviewer", "Bash", command=command)
+
+    def test_a_role_reads_back_the_message_of_the_last_commit_alone(self):
+        for agent in ("developer", "tester"):
+            for given in ("", " --oneline", " --format=%B"):
+                self.assertAllowed(agent, "Bash", command=f"git log -1{given}")
+            for command in ("git log", "git log --oneline", "git log -2", "git log -1 -p",
+                            "git log -1 --stat", "git log -1 HEAD~3", "git log -1 -- tests",
+                            "git log -1 -n 5", "git log -1 --all", "git log -1 -5"):
+                self.assertRefused(agent, "Bash", command=command)
+
+    def test_a_developer_and_a_reviewer_start_the_program_in_a_copy(self):
+        for agent, role in (("developer", "developer"), ("code-reviewer", "reviewer")):
+            for given in ("start /tmp/sds-prove-x app --port 8080", "new --at v0.1.0"):
+                self.assertAllowed(agent, "Bash",
+                                   command=f"python3 .claude/roles/prove.py --role {role} {given}")
+        self.assertRefused("developer", "Bash", command="python3 .claude/roles/prove.py --role "
+                           "developer start /tmp/sds-prove-x app tests/a.test.ts")
+
     def test_an_installed_plugins_scripts_run_too(self):
         home = self.root.parent / "home"
         script = home / "plugins/cache/m/sds/1/skills/sds-commit/scripts/mint_change_id.py"

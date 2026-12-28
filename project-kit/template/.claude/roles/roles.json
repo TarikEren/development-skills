@@ -22,13 +22,16 @@
         "python3 .claude/roles/prove.py --role developer *",
         "git status *",
         "git add *",
-        "git commit *"
+        "git commit *",
+        "git rm *",
+        "git log -1 *"
       ],
       "scripts": [
         "read_facts.py",
         "check_comments.py",
         "scan_tests.py",
-        "mint_change_id.py"
+        "mint_change_id.py",
+        "check_service.py"
       ]
     },
     "tester": {
@@ -47,7 +50,9 @@
         "python3 .claude/roles/test_results.py --view tester *",
         "git status *",
         "git add *",
-        "git commit *"
+        "git commit *",
+        "git rm *",
+        "git log -1 *"
       ],
       "scripts": [
         "read_facts.py",
@@ -80,7 +85,11 @@
         "check_comments.py",
         "scan_tests.py",
         "check_specs.py",
-        "review_record.py"
+        "review_record.py",
+        "check_service.py",
+        "check_levels.py",
+        "check_tests.py",
+        "check_project.py"
       ]
     }
   }
