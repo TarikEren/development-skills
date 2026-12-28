@@ -48,6 +48,7 @@ if [ "$1" = range ]; then
   "$PYTHON" "$KIT/project-kit/tools/commit_msg.py" --range "$2..$3"
   "$PYTHON" "$KIT/project-kit/tools/check_tests.py" --range "$2..$3" \
     --main "${SDS_MAIN:-origin/main}"
+  "$PYTHON" "$KIT/project-kit/tools/check_levels.py" --range "$2..$3"
   "$PYTHON" "$KIT/project-kit/tools/check_project.py" --range "$2..$3"
 else
   case "$2" in

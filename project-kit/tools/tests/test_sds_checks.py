@@ -40,12 +40,15 @@ class ChecksTest(RepositoryTest):
         self.assertEqual(status, 0, out)
         self.assertIn("pass the test check", out)
         self.assertIn("problems in the tests of", out)
+        self.assertIn("pass the risk level check", out)
 
     def test_each_check_fails_the_run(self):
         for message, files in (
                 ("chore: x\n", {"a.txt": "x"}),
                 (GOOD.replace("chore", "feat").replace("aaaa", "cccc"), {"a.py": "x"}),
-                (GOOD.replace("aaaa", "dddd"), {"tests/test_a.py": "def test_a():\n    f()\n"})):
+                (GOOD.replace("aaaa", "dddd"), {"tests/test_a.py": "def test_a():\n    f()\n"}),
+                (GOOD.replace("aaaa", "eeee") + "Risk-Level: small\n",
+                 {"db/migrations/001.sql": "x"})):
             with self.subTest(message):
                 self.git("reset", "-q", "--hard", self.base)
                 self.commit(message, files)
