@@ -105,6 +105,7 @@ it logs and what it calls.
 | Expired and forged | An expired token that also carries a bad signature | A protected endpoint is called | 401 `AUTH-4102`, because expiry is checked first | `sds-auth/SKILL.md` |
 | Bad signature | An unexpired token signed by a key the verifier does not trust | A protected endpoint is called | 401 `AUTH-4101` | `sds-auth/SKILL.md` |
 | Wrong audience | An unexpired token whose `aud` names another app | It is presented here | 401 `AUTH-4101` | `sds-auth/references/credentials.md` |
+| Audience, on Entra ID | A version 2 token whose `aud` is the app's client id, and one whose `aud` is its Application ID URI | Each is presented | The first is accepted, and the second is 401 `AUTH-4101` | `sds-auth/references/entra-id.md` |
 | Version 1 token, on Entra ID | An unexpired version 1 token from the configured tenant | A protected endpoint is called | 401 `AUTH-4101` | `sds-auth/references/entra-id.md` |
 | Keyed by the principal key | Two tokens for one person, with the same principal key and, on Entra ID, different `sub` values | Each is presented | The app treats them as one person, and its records name them by the same `user=` | `sds-auth/references/credentials.md` |
 | Issuer unreachable | A token with an unknown `kid` while the key fetch fails | A protected endpoint is called | 503 `AUTH-5500` | `sds-auth/references/credentials.md` |
