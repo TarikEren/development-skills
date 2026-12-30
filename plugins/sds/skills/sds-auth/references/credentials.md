@@ -261,9 +261,23 @@ holds no password, because people sign in at the identity provider, and no
 role, because the token carries the roles.
 
 When a person's data must be erased, the app sets the profile's personal
-fields to `null` in place. The key remains, so every log record that names the
-person, per `sds-logging/references/log-record.md`, stays exactly as written
-and no longer identifies anyone.
+fields to `null` in place. Where the table gave the person a random UUID, the app
+also removes the principal key stored beside it, so nothing links the two any
+more. The key records carry remains, so every log record that names the person,
+per `sds-logging/references/log-record.md`, stays exactly as written.
+
+**Those records are pseudonymous, not anonymous.** The key still identifies the
+person to whoever can match it: the identity provider while their account exists
+there, another app's profile of them, a backup. Until nobody can, the records are
+personal data, under the GDPR among other laws, and erasing one app's profile does
+not change that. So an erasure:
+
+- MUST cover every place of the project's that matches the key to a person: each
+  app's profile, and the account, where the project controls it and the person is
+  leaving;
+- MUST NOT be reported to the person as complete while records naming their key
+  are kept: the answer says which are, why, and for how long, per **Records that
+  name a person** in `sds-logging/references/log-record.md`.
 
 ## Acting for a person
 
@@ -300,7 +314,7 @@ a missing one is `CFG-5000` at startup, a present but unusable one is
 | Issuer | `AUTH_ISSUER` | Every app | The exact `iss` string to compare against |
 | JWKS URI | `AUTH_JWKS_URI` | Every app | Where signing keys are fetched |
 | JWKS cache max age | `AUTH_JWKS_MAX_AGE_SECONDS` | Every app | How long keys are held before an unconditional refresh |
-| Audience | `AUTH_AUDIENCE` | Every app | This app's identifier at the provider — the value `aud` must equal |
+| Audience | `AUTH_AUDIENCE` | Every app | This app's identifier at the provider — the value `aud` must equal, per the provider's reference |
 | Client id | `AUTH_CLIENT_ID` | Every app | This app's own identity, used when it calls another app |
 | Client credential | `AUTH_CLIENT_CERTIFICATE_PATH`, or `AUTH_CLIENT_SECRET` | Every app | The certificate or secret backing that identity |
 | Operator scope | `AUTH_OPERATOR_SCOPE` | Every app | The scope marking a delegated token as an operator's |
